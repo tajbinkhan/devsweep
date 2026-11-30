@@ -9,6 +9,7 @@ DevSweep is a desktop app for Windows, Linux and, as an experiment, macOS. It fi
   &nbsp;·&nbsp; <a href="#how-it-avoids-breaking-things">How it stays safe</a>
   &nbsp;·&nbsp; <a href="#how-it-compares">How it compares</a>
   &nbsp;·&nbsp; <a href="https://tajbinkhan.github.io/devsweep/">Website</a>
+  &nbsp;·&nbsp; <a href="https://www.supportkori.com/tajbinkhanevan">Support me on SupportKori</a>
 </p>
 
 ![DevSweep after a scan: project folders sorted by size, each with its type, age and the command that brings it back](assets/screenshot.png)
