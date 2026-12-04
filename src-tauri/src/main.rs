@@ -240,9 +240,11 @@ fn path_key(p: &Path) -> String {
     if cfg!(windows) { s.to_lowercase() } else { s.into_owned() }
 }
 
+/// The window asks for this every few seconds, so it runs off the main thread: a drive that is
+/// slow to answer must not freeze the window.
 #[tauri::command]
-fn list_drives() -> Vec<Drive> {
-    drives()
+async fn list_drives() -> Result<Vec<Drive>, String> {
+    tauri::async_runtime::spawn_blocking(drives).await.map_err(|e| e.to_string())
 }
 
 /// Every non-system drive plus the home folder. On the system drive only the home folder

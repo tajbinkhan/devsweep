@@ -1,27 +1,28 @@
-# Graph Report - devsweep  (2026-11-27)
+# Graph Report - devsweep  (2026-12-04)
 
 ## Corpus Check
-- 29 files · ~67,442 words
+- 37 files · ~48,322 words
 - Verdict: corpus is large enough that graph structure adds value.
+- Unclassified: 8 file(s) not represented in the graph (top: .xml 4, (none) 2, .icns 1)
 
 ## Summary
-- 667 nodes · 1423 edges · 51 communities (32 shown, 19 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 58 edges (avg confidence: 0.85)
-- Token cost: 0 input · 0 output
+- 801 nodes · 1557 edges · 39 communities (34 shown, 5 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 127 edges (avg confidence: 0.81)
+- Token cost: 239,762 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0f72b60c`
+- Built from commit: `1d72f5d0`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- Rules and Parallel Scanner
+- rules.rs
 - Tauri Commands and Elevation
 - Project folder ownership rule (project file next to it, marker inside)
 - Release Build Steps
-- CI Workflow Config
+- deploy
 - Frontend UI Logic
-- Safe Deletion Guards
+- clean.rs
 - Fixture Test Suite
 - Tauri App Config
 - procs.rs
@@ -34,49 +35,37 @@
 - Tauri Capabilities
 - Logo Mark
 - Graphify Agent Rules
-- Package Root
+- steps
 - logic.js
 - DevSweep
 - Step 02 Review (unused 30 days, locked in use, Check first)
 - Step 03 Delete (still owned and unused, no links, real space freed)
 - Global package caches cleaning
-- docker.rs
-- rules.rs
+- wsl.rs
+- with
 - output
-- elevate.rs
-- component
-- deserialize
-- emitter
-- hashmap
-- instant
-- isterminal
-- path
-- pathbuf
-- processestoupdate
-- processrefreshkind
-- ref_node_assert
-- relaxed
-- seqcst
-- systemtime
-- updatekind
-- write
+- env
+- publish
+- authenticode
+- build
+- sign
+- devsweep
 - updater-manifest.mjs
 - Scan, Review, Delete workflow
-- Step 02 Review (unused 30 days, locked in use, Check first)
 - bundle
 - cli.rs
 
 ## God Nodes (most connected - your core abstractions)
 1. `Item` - 31 edges
-2. `Shared` - 26 edges
-3. `fixture()` - 21 edges
-4. `file()` - 20 edges
-5. `Proc` - 16 edges
-6. `run_clean()` - 14 edges
-7. `Schedule` - 13 edges
-8. `render()` - 13 edges
-9. `Failure` - 12 edges
-10. `stop_users()` - 12 edges
+2. `with` - 25 edges
+3. `Shared` - 25 edges
+4. `fixture()` - 20 edges
+5. `file()` - 19 edges
+6. `run_scan()` - 17 edges
+7. `scan_projects()` - 16 edges
+8. `output()` - 15 edges
+9. `Proc` - 14 edges
+10. `Action` - 14 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Hero app logo (scaled three-bar mark)` --semantically_similar_to--> `DevSweep logo (three shrinking bars)`  [INFERRED] [semantically similar]
@@ -91,7 +80,7 @@
   assets/readme/workflow.svg → README.md
 
 ## Import Cycles
-- None detected.
+- 1-file cycle: `src-tauri/src/wsl.rs -> src-tauri/src/wsl.rs`
 
 ## Hyperedges (group relationships)
 - **DevSweep safety guarantees** — readme_project_folder_ownership_rule, readme_fixed_exclusion_list, readme_never_follows_links, readme_in_use_locking, readme_recheck_before_delete, readme_check_first_marking, readme_runs_as_normal_user, readme_real_savings_reporting [EXTRACTED 1.00]
@@ -100,151 +89,163 @@
 - **Deletion dialog sequence** — ui_index_selection_footer, ui_index_confirm_dialog, ui_index_working_dialog, ui_index_report_dialog [INFERRED 0.85]
 - **Scan, Review, Delete user flow** — readme_scan_review_delete_workflow, assets_readme_workflow_scan_step, assets_readme_workflow_review_step, assets_readme_workflow_delete_step, ui_index_where_to_look, ui_index_results_table, ui_index_confirm_dialog [INFERRED 0.85]
 
-## Communities (51 total, 19 thin omitted)
+## Communities (39 total, 5 thin omitted)
 
-### Community 0 - "Rules and Parallel Scanner"
-Cohesion: 0.14
-Nodes (28): AtomicU64, DirEntry, fs, prelude, Action, activity_walk(), Group, is_link() (+20 more)
+### Community 0 - "rules.rs"
+Cohesion: 0.05
+Nodes (59): trash_path(), android_dirs(), AndroidDirs, cache_entries(), CacheAction, PnpmPrune, RemoveContents, CacheEntry (+51 more)
 
 ### Community 1 - "Tauri Commands and Elevation"
-Cohesion: 0.11
-Nodes (59): Emit, app_info(), AppInfo, BusyGuard, cancel(), check_and_remove(), claim(), clean() (+51 more)
+Cohesion: 0.10
+Nodes (47): app_info(), AppInfo, BusyGuard, cancel(), claim(), clean(), CLEAN_TICK, CleanProgress (+39 more)
 
 ### Community 2 - "Project folder ownership rule (project file next to it, marker inside)"
 Cohesion: 0.19
-Nodes (13): cache_entries, CI workflow (ci.yml, Windows and Linux), Fixed scanner exclusion list, In-use folder locking, kondo, Limits (no macOS, Linux own-process lock only, no root restart), procs.rs (running programs using a folder), Project folder ownership rule (project file next to it, marker inside) (+5 more)
+Nodes (10): cache_entries, CI workflow (ci.yml, Windows and Linux), kondo, Limits (no macOS, Linux own-process lock only, no root restart), procs.rs (running programs using a folder), ProjectRule / PROJECT_RULES, rules.rs (folder rules, exclusions, cache entries), 29 supported project folder types (+2 more)
 
-### Community 4 - "CI Workflow Config"
-Cohesion: 0.19
-Nodes (26): File, Output, wsl_disks_are_found_in_the_registry_and_estimated(), compact(), decode(), Disk, diskpart(), disks() (+18 more)
+### Community 4 - "deploy"
+Cohesion: 0.07
+Nodes (31): if, permissions, runs-on, steps, concurrency, cancel-in-progress, group, environment (+23 more)
 
 ### Community 5 - "Frontend UI Logic"
 Cohesion: 0.12
 Nodes (31): ageTitle(), applyPlatformText(), askToStop(), checkForUpdate(), esc(), fileManager(), isWindows(), keepPath() (+23 more)
 
-### Community 6 - "Safe Deletion Guards"
-Cohesion: 0.19
-Nodes (28): Error, From, clear_readonly(), denied(), Failure, find_program(), guard(), is_dir_link() (+20 more)
+### Community 6 - "clean.rs"
+Cohesion: 0.14
+Nodes (15): clear_readonly(), denied(), find_program(), guard(), is_dir_link(), is_reparse(), make_removable(), PNPM_NAMES (+7 more)
 
 ### Community 7 - "Fixture Test Suite"
-Cohesion: 0.09
-Nodes (36): atomicbool, a_kept_docker_row_is_refused_without_running_docker(), access_denied_is_reported_as_needing_admin(), age_follows_the_project_not_only_the_build_folder(), clean_command_only_deletes_scanned_and_still_valid_folders(), command_line_options_and_picking(), delete_leaves_nothing_behind_and_a_leftover_is_offered_again(), deletes_without_following_junctions_and_clears_read_only() (+28 more)
+Cohesion: 0.15
+Nodes (30): remove_dir(), a_kept_docker_row_is_refused_without_running_docker(), access_denied_is_reported_as_needing_admin(), age_follows_the_project_not_only_the_build_folder(), clean_command_only_deletes_scanned_and_still_valid_folders(), command_line_options_and_picking(), delete_leaves_nothing_behind_and_a_leftover_is_offered_again(), deletes_without_following_junctions_and_clears_read_only() (+22 more)
 
 ### Community 8 - "Tauri App Config"
-Cohesion: 0.07
-Nodes (29): https://github.com/tajbinkhan/devsweep/releases/latest/download/latest.json, icons/128x128@2x.png, icons/128x128.png, icons/32x32.png, icons/icon.icns, icons/icon.ico, nsis, app (+21 more)
+Cohesion: 0.09
+Nodes (22): app, security, windows, withGlobalTauri, build, frontendDist, bundle, active (+14 more)
 
 ### Community 9 - "procs.rs"
-Cohesion: 0.20
-Nodes (24): HashSet, Pid, S, norm(), Proc, protected(), Option, Path (+16 more)
+Cohesion: 0.09
+Nodes (24): CACHE_COMMANDS, DEV_TOOLS, GRACE, norm(), PACKAGE_MANAGERS, Proc, proc(), protected() (+16 more)
 
 ### Community 10 - "App Screenshot UI"
 Cohesion: 0.22
-Nodes (14): DevSweep App Screenshot, Detected Artifact Types (Rust target, Python .venv, CMake build, Node node_modules, Flutter build, Next.js .next), Selection Summary and Delete Selected Footer, Drive Free Space Meters (C:, D:, F:), Filter, Select Unused For N Days, Clear Selection, How It Comes Back Recovery Badges, Include Global Package Caches Toggle, Last Changed Age Highlight (+6 more)
+Nodes (13): DevSweep App Screenshot, Detected Artifact Types (Rust target, Python .venv, CMake build, Node node_modules, Flutter build, Next.js .next), Selection Summary and Delete Selected Footer, Drive Free Space Meters (C:, D:, F:), Filter, Select Unused For N Days, Clear Selection, Include Global Package Caches Toggle, Last Changed Age Highlight, DevSweep Main Window (dark theme) (+5 more)
 
 ### Community 11 - "schedule.rs"
-Cohesion: 0.16
-Nodes (33): apply(), Every, Failed, get_schedule(), launchd_plist(), options(), plist_path(), program() (+25 more)
+Cohesion: 0.07
+Nodes (55): new(), system(), get_settings(), set_settings(), apply(), Every, Day, Month (+47 more)
 
 ### Community 12 - "npm Package Manifest"
-Cohesion: 0.17
-Nodes (11): description, devDependencies, @tauri-apps/cli, name, private, scripts, build, dev (+3 more)
+Cohesion: 0.18
+Nodes (11): description, devDependencies, @tauri-apps/cli@^2.12.4, name, private, scripts, build, dev (+3 more)
 
 ### Community 13 - "Delete Dialogs and Privileges"
 Cohesion: 0.20
-Nodes (10): chown command hint for root-owned folders (Linux), Permanent deletion (no Recycle Bin), Reports real free-space change, Restart as administrator (Windows UAC), Runs as normal user, never self-elevates, Administrator badge, Delete confirmation dialog, Report dialog (failures, admin note, Restart as administrator) (+2 more)
+Nodes (7): chown command hint for root-owned folders (Linux), Restart as administrator (Windows UAC), Administrator badge, Delete confirmation dialog, Report dialog (failures, admin note, Restart as administrator), Selection footer with Delete selected, Deleting progress dialog
 
 ### Community 14 - "Linux Bundle Config"
-Cohesion: 0.20
-Nodes (9): appimage, deb, rpm, bundle, category, longDescription, shortDescription, targets (+1 more)
+Cohesion: 0.29
+Nodes (6): bundle, category, longDescription, shortDescription, targets, $schema
 
 ### Community 15 - "App Icon Design"
 Cohesion: 0.40
-Nodes (6): DevSweep App Icon (master source), Symbolism: shrinking disk usage / space reclaimed by sweeping caches, Rounded-square tile with dark teal-to-deep-green diagonal gradient, Three left-aligned pill bars of decreasing length (muted sage, off-white, bright mint), Generated Tauri icon set (src-tauri/icons/*), Palette: deep teal/green background, sage, off-white mint, bright mint accent
+Nodes (5): DevSweep App Icon (master source), Rounded-square tile with dark teal-to-deep-green diagonal gradient, Three left-aligned pill bars of decreasing length (muted sage, off-white, bright mint), Generated Tauri icon set (src-tauri/icons/*), Palette: deep teal/green background, sage, off-white mint, bright mint accent
 
 ### Community 16 - "Tauri Capabilities"
-Cohesion: 0.18
-Nodes (10): core:default, dialog:allow-open, dialog:allow-save, main, opener:allow-reveal-item-in-dir, description, identifier, permissions (+2 more)
+Cohesion: 0.33
+Nodes (5): description, identifier, permissions, $schema, windows
 
-### Community 20 - "Package Root"
-Cohesion: 0.15
-Nodes (31): DiskUsage, get_settings(), add_run(), csv_field(), dir(), export(), load_disk_usage(), load_keep() (+23 more)
+### Community 20 - "steps"
+Cohesion: 0.07
+Nodes (27): jobs, test, os, name, on, pull_request, push, workflow_dispatch (+19 more)
 
 ### Community 21 - "logic.js"
 Cohesion: 0.11
-Nodes (19): ref_node_test, assert, daysAgo(), item(), L, test, ageDays(), cleanStatus() (+11 more)
+Nodes (17): assert, daysAgo(), item(), test, ageDays(), cleanStatus(), downloadLabel(), fmtAge() (+9 more)
 
 ### Community 22 - "DevSweep"
 Cohesion: 0.20
-Nodes (11): 63 GB of 100 GB drive was Rust target stat bar, DevSweep README hero image, DevSweep, main.rs (Tauri commands), Native clean commands (cargo clean, npm cache clean), npkill, Storage Sense, Disk Cleanup, Tauri 2 (Rust backend + plain HTML/CSS/JS UI) (+3 more)
+Nodes (10): 63 GB of 100 GB drive was Rust target stat bar, DevSweep README hero image, DevSweep, main.rs (Tauri commands), Native clean commands (cargo clean, npm cache clean), npkill, Storage Sense, Disk Cleanup, Tauri 2 (Rust backend + plain HTML/CSS/JS UI) (+2 more)
 
 ### Community 23 - "Step 02 Review (unused 30 days, locked in use, Check first)"
 Cohesion: 0.24
-Nodes (10): Safety badges (Rebuilds on its own, Check first, Needs reinstall, Never offered), Mock scan result panel (target, .venv, node_modules, Program Files), Scan, Review, Delete workflow diagram, Step 02 Review (unused 30 days, locked in use, Check first), Step 01 Scan (project file, build marker, skips installed apps), Check first marking (venv, PHP vendor), Scan, Review, Delete workflow, Preselect folders unused for N days (default 30) (+2 more)
+Nodes (9): Safety badges (Rebuilds on its own, Check first, Needs reinstall, Never offered), Mock scan result panel (target, .venv, node_modules, Program Files), Scan, Review, Delete workflow diagram, Step 02 Review (unused 30 days, locked in use, Check first), Step 01 Scan (project file, build marker, skips installed apps), Scan, Review, Delete workflow, Preselect folders unused for N days (default 30), Results table (Size, Folder, Type, Last changed, How it comes back) (+1 more)
 
 ### Community 24 - "Step 03 Delete (still owned and unused, no links, real space freed)"
 Cohesion: 0.50
-Nodes (5): Step 03 Delete (still owned and unused, no links, real space freed), clean.rs (deletion and last-chance checks), Never follows symlinks or junctions, Re-check before delete (last-chance path checks), scan.rs (parallel walk and sizing)
+Nodes (3): Step 03 Delete (still owned and unused, no links, real space freed), clean.rs (deletion and last-chance checks), scan.rs (parallel walk and sizing)
 
 ### Community 25 - "Global package caches cleaning"
 Cohesion: 0.40
 Nodes (5): Global package caches cleaning, pnpm store prune, Project folders / Global caches tabs, Scan progress bar with Cancel, Where to look section (roots, Add folder, Scan, include caches)
 
-### Community 26 - "docker.rs"
-Cohesion: 0.20
-Nodes (23): duration, action(), docker(), Engine, item(), Kind, kind_of(), parse_df() (+15 more)
+### Community 26 - "wsl.rs"
+Cohesion: 0.06
+Nodes (56): Failure, pnpm_prune(), remove_contents(), summarize(), message(), output(), action(), docker() (+48 more)
 
-### Community 27 - "rules.rs"
-Cohesion: 0.21
-Nodes (21): android_dirs(), AndroidDirs, cache_entries(), CacheAction, CacheEntry, has_entry(), is_candidate_name(), is_trash_name() (+13 more)
+### Community 27 - "with"
+Cohesion: 0.09
+Nodes (22): with, api-token, artifact-configuration-slug, cache, github-artifact-id, if-no-files-found, merge-multiple, name (+14 more)
 
 ### Community 28 - "output"
-Cohesion: 0.21
-Nodes (18): BundleType, serialize, check_update(), install_update(), Mode, mode_for(), open_releases_page(), Pending (+10 more)
+Cohesion: 0.13
+Nodes (13): only_installed_copies_and_appimages_update_themselves(), check_update(), install_update(), Mode, Download, mode(), mode_for(), Install (+5 more)
 
-### Community 29 - "elevate.rs"
-Cohesion: 0.33
-Nodes (3): relaunch_elevated(), Result, String
+### Community 29 - "env"
+Cohesion: 0.16
+Nodes (20): steps, steps, BUILD_ARGS, EVENT, GH_TOKEN, PLATFORM, SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID (+12 more)
+
+### Community 30 - "publish"
+Cohesion: 0.12
+Nodes (17): concurrency, cancel-in-progress, group, jobs, publish, name, on, release (+9 more)
+
+### Community 31 - "authenticode"
+Cohesion: 0.14
+Nodes (14): defaults, env, if, name, needs, permissions, runs-on, timeout-minutes (+6 more)
+
+### Community 32 - "build"
+Cohesion: 0.15
+Nodes (13): continue-on-error, name, runs-on, strategy, build-args, experimental, name, os (+5 more)
+
+### Community 33 - "sign"
+Cohesion: 0.40
+Nodes (5): sign, if, name, needs, runs-on
 
 ### Community 47 - "updater-manifest.mjs"
-Cohesion: 0.29
-Nodes (5): [dist, version, tag, repo, out], files, linux, manifest, windows
+Cohesion: 0.13
+Nodes (10): at, exe, [input, output], nsis, placeholder, [dist, version, tag, repo, out], files, linux (+2 more)
 
 ### Community 48 - "Scan, Review, Delete workflow"
-Cohesion: 0.12
-Nodes (30): Child, FnMut, HANDLE, io, Send, a_program_is_on_the_exit_list_only_while_it_runs(), a_timeout_stops_the_program_under_the_wrapper_too(), adopt() (+22 more)
-
-### Community 49 - "Step 02 Review (unused 30 days, locked in use, Check first)"
-Cohesion: 0.33
-Nodes (5): at, exe, [input, output], nsis, placeholder
+Cohesion: 0.10
+Nodes (16): a_program_is_on_the_exit_list_only_while_it_runs(), a_timeout_stops_the_program_under_the_wrapper_too(), adopt(), alive(), direct(), helper_runs_a_program_for_a_minute(), Job, job() (+8 more)
 
 ### Community 50 - "bundle"
-Cohesion: 0.20
-Nodes (9): app, dmg, bundle, category, macOS, targets, minimumSystemVersion, signingIdentity (+1 more)
+Cohesion: 0.25
+Nodes (7): bundle, category, macOS, targets, minimumSystemVersion, signingIdentity, $schema
 
 ### Community 51 - "cli.rs"
-Cohesion: 0.23
-Nodes (18): arc, age_days(), attach_console(), days(), execute(), fmt_age(), fmt_bytes(), folders() (+10 more)
+Cohesion: 0.16
+Nodes (20): age_days(), attach_console(), days(), execute(), fmt_age(), fmt_bytes(), folders(), now() (+12 more)
 
 ## Knowledge Gaps
-- **84 isolated node(s):** `[input, output]`, `placeholder`, `nsis`, `exe`, `at` (+79 more)
-  These have ≤1 connection - possible missing edges or undocumented components.
-- **19 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **45 isolated node(s):** `devsweep`, `Images`, `Containers`, `Volumes`, `BuildCache` (+40 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 277 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `main.rs (Tauri commands)` connect `DevSweep` to `Tauri Commands and Elevation`?**
-  _High betweenness centrality (0.143) - this node is a cross-community bridge._
+  _High betweenness centrality (0.105) - this node is a cross-community bridge._
+- **Are the 3 inferred relationships involving `Item` (e.g. with `rel()` and `scan_all()`) actually correct?**
+  _`Item` has 3 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `devsweep`, `Images`, `Containers` to the rest of the system?**
+  _45 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `rules.rs` be split into smaller, more focused modules?**
+  _Cohesion score 0.05150905432595573 - nodes in this community are weakly interconnected._
 - **Why does `DevSweep main window (ui/index.html)` connect `DevSweep` to `Frontend UI Logic`?**
-  _High betweenness centrality (0.131) - this node is a cross-community bridge._
-- **What connects `[input, output]`, `placeholder`, `nsis` to the rest of the system?**
-  _84 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Rules and Parallel Scanner` be split into smaller, more focused modules?**
-  _Cohesion score 0.14112903225806453 - nodes in this community are weakly interconnected._
+  _High betweenness centrality (0.094) - this node is a cross-community bridge._
 - **Should `Tauri Commands and Elevation` be split into smaller, more focused modules?**
-  _Cohesion score 0.11422527763088314 - nodes in this community are weakly interconnected._
-- **Should `Frontend UI Logic` be split into smaller, more focused modules?**
-  _Cohesion score 0.11764705882352941 - nodes in this community are weakly interconnected._
-- **Should `Fixture Test Suite` be split into smaller, more focused modules?**
-  _Cohesion score 0.09183673469387756 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.09562289562289562 - nodes in this community are weakly interconnected._
+- **Should `deploy` be split into smaller, more focused modules?**
+  _Cohesion score 0.06854838709677419 - nodes in this community are weakly interconnected._

@@ -80,20 +80,42 @@ function saveRoots() {
 
 /* Drives */
 
+/** How often the free space in the header is read again while the window is visible. */
+const DRIVE_REFRESH = 2000;
+let readingDrives = false;
+let drivesHtml = "";
+
 async function renderDrives() {
-  const drives = await invoke("list_drives");
-  $("drives").innerHTML = drives
-    .map((d) => {
-      const used = d.total ? 1 - d.free / d.total : 0;
-      const low = d.free / d.total < 0.1;
-      return `<div class="drive" title="${esc(d.label || d.mount)}">
+  // A drive that is slow to answer must not pile up requests.
+  if (readingDrives) return;
+  readingDrives = true;
+  try {
+    const drives = await invoke("list_drives");
+    // An empty list means the read failed, so the last figures stay.
+    if (!drives.length) return;
+    const html = drives
+      .map((d) => {
+        const used = d.total ? 1 - d.free / d.total : 0;
+        const low = d.free / d.total < 0.1;
+        return `<div class="drive" title="${esc(d.label || d.mount)}">
         <span class="drive-name">${esc(d.mount.length > 1 ? d.mount.replace(/[\\/]$/, "") : d.mount)}</span>
         <div class="drive-meter ${low ? "low" : ""}"><div style="width:${(used * 100).toFixed(1)}%"></div></div>
         <span class="drive-free">${fmtBytes(d.free)} free of ${fmtBytes(d.total)}</span>
       </div>`;
-    })
-    .join("");
+      })
+      .join("");
+    if (html !== drivesHtml) $("drives").innerHTML = drivesHtml = html;
+  } catch {
+    // The next tick tries again.
+  } finally {
+    readingDrives = false;
+  }
 }
+
+// Free space changes during a delete and whenever another program writes, so keep reading it.
+// A minimized window does not need it, and catches up as soon as it is shown again.
+setInterval(() => { if (!document.hidden) renderDrives(); }, DRIVE_REFRESH);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renderDrives(); });
 
 /* Roots */
 

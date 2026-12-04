@@ -1,10 +1,16 @@
 {
-  "2": "Project folder ownership rule (project file next to it, marker inside)",
-  "9": "procs.rs",
-  "11": "cli.rs",
-  "21": "logic.js",
-  "22": "DevSweep",
-  "23": "Step 02 Review (unused 30 days, locked in use, Check first)",
-  "24": "Step 03 Delete (still owned and unused, no links, real space freed)",
-  "25": "Global package caches cleaning"
+  "0": "rules.rs",
+  "4": "deploy",
+  "6": "clean.rs",
+  "11": "schedule.rs",
+  "20": "steps",
+  "26": "wsl.rs",
+  "27": "with",
+  "29": "env",
+  "30": "publish",
+  "31": "authenticode",
+  "32": "build",
+  "33": "sign",
+  "34": "devsweep",
+  "47": "updater-manifest.mjs"
 }
