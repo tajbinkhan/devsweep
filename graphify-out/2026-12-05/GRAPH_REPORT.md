@@ -1,7 +1,7 @@
 # Graph Report - devsweep  (2026-12-05)
 
 ## Corpus Check
-- 39 files · ~61,156 words
+- 39 files · ~61,182 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: .xml 4, (none) 2, .ini 1)
 

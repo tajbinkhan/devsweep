@@ -8,8 +8,11 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal,
 
 pub struct Proc {
     pub pid: u32,
-    /// The process that started this one, if it is still known.
-    pub parent: Option<u32>,
+    /// The ID of the process that started this one. On Windows it stays the same after that
+    /// process ends, and another program may have the ID by now. Follow it with `started`.
+    parent: Option<u32>,
+    /// When the process started, in seconds since 1970, or 0 if the system does not say.
+    start: u64,
     pub name: String,
     /// The full command line, shown before DevSweep stops a program.
     pub cmd: String,
@@ -18,6 +21,20 @@ pub struct Proc {
     pub tools: Vec<String>,
     exe: Option<String>,
     cwd: Option<String>,
+}
+
+impl Proc {
+    /// Whether this process started `child`, and does not just have the ID of an ended
+    /// process that did. A parent cannot be younger than its child. Start times are in whole
+    /// seconds, so a child often has the same one as its parent.
+    ///
+    /// Without both start times the two cases look alike, and the answer is `if_unknown`.
+    /// Callers pass the one that stops fewer programs.
+    fn started(&self, child: &Proc, if_unknown: bool) -> bool {
+        child.parent == Some(self.pid)
+            && child.pid != self.pid
+            && if self.start == 0 || child.start == 0 { if_unknown } else { self.start <= child.start }
+    }
 }
 
 /// Programs whose working folder marks a project as busy. A shell or editor sitting in a
@@ -96,6 +113,7 @@ pub fn snapshot() -> Vec<Proc> {
             Proc {
                 pid: pid.as_u32(),
                 parent: p.parent().map(|p| p.as_u32()),
+                start: p.start_time(),
                 tools: script_tools(&name, &cmd),
                 cmd: cmd.join(" "),
                 name,
@@ -251,13 +269,13 @@ pub fn users_of<S: AsRef<str>>(path: &Path, project: Option<&Path>, tools: &[S],
 /// DevSweep and every program above it: the terminal or launcher that started it. These
 /// are never stopped, whatever they run.
 fn protected(procs: &[Proc]) -> HashSet<u32> {
-    let mut out = HashSet::new();
-    let mut next = Some(std::process::id());
-    while let Some(pid) = next {
-        if !out.insert(pid) {
-            break;
-        }
-        next = procs.iter().find(|p| p.pid == pid).and_then(|p| p.parent);
+    let me = std::process::id();
+    let mut out = HashSet::from([me]);
+    let mut next = procs.iter().find(|p| p.pid == me);
+    while let Some(child) = next {
+        // With a start time missing, spare the program. Ending the terminal DevSweep runs in
+        // is worse than reporting that a program is still running.
+        next = procs.iter().find(|p| p.started(child, true)).filter(|p| out.insert(p.pid));
     }
     out
 }
@@ -269,10 +287,14 @@ pub fn with_children(pids: &[u32], procs: &[Proc]) -> Vec<u32> {
     let mut out: Vec<u32> = pids.to_vec();
     let mut i = 0;
     while i < out.len() {
-        let parent = out[i];
-        for child in procs.iter().filter(|p| p.parent == Some(parent) && p.pid != parent) {
-            if !out.contains(&child.pid) {
-                out.push(child.pid);
+        if let Some(parent) = procs.iter().find(|p| p.pid == out[i]) {
+            // With a start time missing, leave the program alone. On Windows that means
+            // DevSweep may not open one of the two. If that is the child, it could not be
+            // stopped anyway, and if it is the parent, that one keeps running too.
+            for child in procs.iter().filter(|p| parent.started(p, false)) {
+                if !out.contains(&child.pid) {
+                    out.push(child.pid);
+                }
             }
         }
         i += 1;
@@ -360,7 +382,11 @@ mod tests {
     use super::*;
 
     fn proc(pid: u32, parent: Option<u32>) -> Proc {
-        Proc { pid, parent, name: "node".into(), cmd: String::new(), tools: vec!["node".into()], exe: None, cwd: None }
+        proc_at(pid, parent, 100)
+    }
+
+    fn proc_at(pid: u32, parent: Option<u32>, start: u64) -> Proc {
+        Proc { pid, parent, start, name: "node".into(), cmd: String::new(), tools: vec!["node".into()], exe: None, cwd: None }
     }
 
     #[test]
@@ -379,6 +405,61 @@ mod tests {
         assert_eq!(with_children(&[10], &procs), vec![12, 11, 10]);
         // A program that started DevSweep is protected, and so is DevSweep below it.
         assert_eq!(with_children(&[launcher], &procs), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn stopping_leaves_programs_whose_parent_id_was_reused() {
+        let procs = vec![
+            proc_at(10, None, 100),
+            // Older than 10, so an ended program that had the ID before started it.
+            proc_at(11, Some(10), 99),
+            proc_at(12, Some(11), 200),
+            // Real children, started in the same second and later.
+            proc_at(13, Some(10), 100),
+            proc_at(14, Some(10), 101),
+            // No start time: not known to be a child.
+            proc_at(15, Some(10), 0),
+            proc_at(16, Some(15), 200),
+        ];
+        assert_eq!(with_children(&[10], &procs), vec![14, 13, 10]);
+        assert_eq!(with_children(&[15], &procs), vec![15]);
+    }
+
+    #[test]
+    fn a_reused_ancestor_id_is_not_protected() {
+        let me = std::process::id();
+        let launcher = me.wrapping_add(1_000_000);
+        let above = me.wrapping_add(2_000_000);
+        let chain = |launcher_start, above_start| {
+            vec![
+                proc_at(me, Some(launcher), 100),
+                proc_at(launcher, Some(above), launcher_start),
+                proc_at(above, None, above_start),
+            ]
+        };
+        // Each started no later than the one below it.
+        assert_eq!(protected(&chain(100, 50)), HashSet::from([me, launcher, above]));
+        // The launcher's own parent ended, and a later program got its ID.
+        assert_eq!(protected(&chain(90, 95)), HashSet::from([me, launcher]));
+        assert_eq!(with_children(&[above], &chain(90, 95)), vec![above]);
+        // DevSweep's parent ended, so nothing above it is known.
+        assert_eq!(protected(&chain(101, 50)), HashSet::from([me]));
+        // No start time: protected, in case it is the real one.
+        assert_eq!(protected(&chain(0, 50)), HashSet::from([me, launcher, above]));
+    }
+
+    #[test]
+    fn snapshot_links_a_real_child_to_devsweep() {
+        let mut child = if cfg!(windows) {
+            crate::command::new("ping").args(["-n", "60", "127.0.0.1"]).spawn().unwrap()
+        } else {
+            crate::command::new("sleep").arg("60").spawn().unwrap()
+        };
+        let procs = snapshot();
+        let _ = child.kill();
+        let _ = child.wait();
+        let find = |pid| procs.iter().find(|p| p.pid == pid).unwrap();
+        assert!(find(std::process::id()).started(find(child.id()), false));
     }
 
     #[test]
