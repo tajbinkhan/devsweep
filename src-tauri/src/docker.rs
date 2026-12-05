@@ -240,6 +240,7 @@ pub fn item(u: &Usage, engine: &Engine, now: i64) -> Item {
         // Docker does not record when an image or cache entry was last used. Counting it as
         // used now keeps "unused for N days" from picking it; the window says "not tracked".
         last_used: now,
+        last_use: Default::default(),
         safety,
         restore: restore.to_string(),
         note,

@@ -6,6 +6,7 @@ mod cli;
 mod command;
 mod docker;
 mod elevate;
+mod models;
 mod procs;
 mod rules;
 mod scan;
@@ -64,7 +65,7 @@ pub fn refresh_tools(items: &mut [Item], entries: &[rules::CacheEntry]) {
 fn users(item: &Item, procs: &[procs::Proc]) -> Vec<String> {
     match item.group {
         Group::Project => procs::users_of::<&str>(Path::new(&item.path), item.project.as_deref().map(Path::new), &[], procs),
-        Group::Cache => procs::users_of(Path::new(&item.path), None, &item.tools, procs),
+        Group::Cache | Group::Model => procs::users_of(Path::new(&item.path), None, &item.tools, procs),
     }
 }
 
@@ -72,7 +73,7 @@ fn users(item: &Item, procs: &[procs::Proc]) -> Vec<String> {
 fn using<'a>(item: &Item, procs: &'a [procs::Proc]) -> Vec<&'a procs::Proc> {
     match item.group {
         Group::Project => procs::using::<&str>(Path::new(&item.path), item.project.as_deref().map(Path::new), &[], procs),
-        Group::Cache => procs::using(Path::new(&item.path), None, &item.tools, procs),
+        Group::Cache | Group::Model => procs::using(Path::new(&item.path), None, &item.tools, procs),
     }
 }
 
@@ -297,7 +298,7 @@ async fn scan(
         let emit: Emit<ScanProgress> = Arc::new(move |p| {
             let _ = app.emit("scan-progress", p);
         });
-        let result = run_scan(emit, &shared, roots.clone(), include_caches);
+        let result = run_scan(emit, &shared, roots.clone(), include_caches, include_caches);
         if !result.cancelled {
             // Shown again on the next start. Failing to save is not worth an error.
             let _ = store::save_scan(&roots, &result.items);
@@ -308,7 +309,13 @@ async fn scan(
     .map_err(|e| e.to_string())
 }
 
-pub fn run_scan(emit: Emit<ScanProgress>, shared: &Arc<Shared>, roots: Vec<String>, include_caches: bool) -> ScanResult {
+pub fn run_scan(
+    emit: Emit<ScanProgress>,
+    shared: &Arc<Shared>,
+    roots: Vec<String>,
+    include_caches: bool,
+    include_models: bool,
+) -> ScanResult {
     let started = Instant::now();
     let (roots, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.into_iter().map(PathBuf::from).partition(|p| p.is_dir());
@@ -342,6 +349,11 @@ pub fn run_scan(emit: Emit<ScanProgress>, shared: &Arc<Shared>, roots: Vec<Strin
 
     let mut items = scan::scan_projects(&roots, &shared.cancel, &progress);
     *phase.lock().unwrap() = "sizes".into();
+
+    if include_models && !shared.cancel.load(SeqCst) {
+        *phase.lock().unwrap() = "models".into();
+        items.extend(models::scan(&models::dirs(), &shared.cancel));
+    }
 
     let mut notes = Vec::new();
     if include_caches && !shared.cancel.load(SeqCst) {
@@ -441,6 +453,8 @@ pub struct CleanReport {
     /// Part of `counted_bytes` freed inside a virtual machine's disk (Docker Desktop, Docker
     /// on WSL). It reaches the drive only after that disk is compacted.
     pub vm_bytes: u64,
+    /// Items still there whose size changed: Ollama models that shared files with a deleted one.
+    pub changed: Vec<Item>,
     pub cancelled: bool,
 }
 
@@ -481,7 +495,7 @@ async fn clean(app: AppHandle, state: State<'_, Arc<Shared>>, ids: Vec<String>) 
 fn save_remaining(shared: &Shared) {
     let Some(saved) = store::load_scan() else { return };
     let items = shared.items.lock().unwrap();
-    let left: Vec<Item> = saved.items.into_iter().filter(|i| items.contains_key(&i.id)).collect();
+    let left: Vec<Item> = saved.items.iter().filter_map(|i| items.get(&i.id).cloned()).collect();
     let _ = store::save_scan(&saved.roots, &left);
 }
 
@@ -518,6 +532,7 @@ pub fn run_clean(emit: &dyn Fn(CleanProgress), shared: &Arc<Shared>, ids: Vec<St
     let total = work.len();
     let mut outcomes = Vec::with_capacity(total);
     let mut vm_bytes = 0;
+    let mut ollama_changed = false;
     for (n, (id, item)) in work.into_iter().enumerate() {
         if shared.cancel.load(SeqCst) {
             break;
@@ -580,6 +595,7 @@ pub fn run_clean(emit: &dyn Fn(CleanProgress), shared: &Arc<Shared>, ids: Vec<St
         });
         if result.is_ok() {
             shared.items.lock().unwrap().remove(&item.id);
+            ollama_changed |= item.action == Action::OllamaModel;
             if item.in_vm {
                 vm_bytes += item.frees;
             }
@@ -596,11 +612,23 @@ pub fn run_clean(emit: &dyn Fn(CleanProgress), shared: &Arc<Shared>, ids: Vec<St
     }
     emit(CleanProgress { done: total, total, current: String::new(), id: String::new(), seconds: 0, freed: None, expected: 0 });
 
+    let mut changed = Vec::new();
+    if ollama_changed {
+        let mut items = shared.items.lock().unwrap();
+        for now in models::ollama_items(&models::dirs().ollama) {
+            if let Some(item) = items.get_mut(&now.id).filter(|i| i.frees != now.frees) {
+                item.frees = now.frees;
+                changed.push(item.clone());
+            }
+        }
+    }
+
     let after = free_space(&mounts);
     CleanReport {
         counted_bytes: outcomes.iter().filter(|o| o.ok).map(|o| o.bytes).sum(),
         measured_bytes: after - before,
         vm_bytes,
+        changed,
         cancelled: shared.cancel.load(SeqCst),
         outcomes,
     }
@@ -630,8 +658,12 @@ fn check_and_remove(item: &Item, procs: &[procs::Proc]) -> Result<(), clean::Fai
     if !users.is_empty() {
         return Err(format!("In use by {}", users.join(", ")).into());
     }
+    if item.group == Group::Model {
+        return models::remove(item, &models::dirs());
+    }
     match item.action {
         Action::RemoveDir => clean::remove_dir(path),
+        Action::RemoveFile | Action::OllamaModel => Err("Not a model".into()),
         Action::RemoveContents => clean::remove_contents(path),
         Action::PnpmPrune => clean::pnpm_prune(path).map_err(Into::into),
         Action::CompactDisk => wsl::compact(path),

@@ -1,8 +1,8 @@
 //! Command-line mode, for scripts and scheduled cleanups:
 //!
 //! ```text
-//! devsweep scan  [FOLDER...] [--caches] [--older-than DAYS] [--include-caution] [--json]
-//! devsweep clean [FOLDER...] [--caches] [--older-than DAYS] [--include-caution] [--dry-run] [--yes] [--json]
+//! devsweep scan  [FOLDER...] [--caches] [--models] [--older-than DAYS] [--include-caution] [--json]
+//! devsweep clean [FOLDER...] [--caches] [--models] [--older-than DAYS] [--include-caution] [--dry-run] [--yes] [--json]
 //! ```
 //!
 //! It uses the same rules, keep list and checks as the window. `clean` picks what the
@@ -10,7 +10,7 @@
 //! (unless `--include-caution`), and unused for at least `--older-than` days (30 by default).
 
 use crate::rules::Safety;
-use crate::scan::{Group, Item};
+use crate::scan::{Group, Item, LastUse};
 use crate::{CleanProgress, Emit, ScanProgress, Shared};
 use std::io::{IsTerminal, Write};
 use std::sync::Arc;
@@ -29,8 +29,11 @@ Options:
   --caches            Include global package caches (npm, Cargo, Gradle and others),
                       Docker's build cache, images, containers and volumes, and on
                       Windows the WSL disks that compacting can shrink
+  --models            Include AI models downloaded by Hugging Face, Ollama, LM Studio and
+                      PyTorch hub, one by one
   --older-than DAYS   Only pick folders unused for at least this many days (default 30, 0 for any)
-  --include-caution   Also pick folders marked \"Check first\" (Python environments, PHP vendor)
+  --include-caution   Also pick folders marked \"Check first\" (Python environments, PHP vendor,
+                      LM Studio models)
   --dry-run           clean: show what would be deleted, delete nothing
   -y, --yes           clean: do not ask before deleting
   --json              Print the result as JSON
@@ -46,6 +49,7 @@ pub struct Options {
     pub clean: bool,
     pub roots: Vec<String>,
     pub caches: bool,
+    pub models: bool,
     pub older_than: u64,
     pub include_caution: bool,
     pub dry_run: bool,
@@ -88,6 +92,7 @@ pub fn parse(command: &str, args: &[String]) -> Result<Option<Options>, String> 
         clean: command == "clean",
         roots: Vec::new(),
         caches: false,
+        models: false,
         older_than: 30,
         include_caution: false,
         dry_run: false,
@@ -99,6 +104,7 @@ pub fn parse(command: &str, args: &[String]) -> Result<Option<Options>, String> 
         match a.as_str() {
             "-h" | "--help" => return Ok(None),
             "--caches" => o.caches = true,
+            "--models" => o.models = true,
             "--include-caution" => o.include_caution = true,
             "--dry-run" | "-n" => o.dry_run = true,
             "--yes" | "-y" => o.yes = true,
@@ -128,9 +134,22 @@ pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Days since the folder or its project was last used. Empty folders count as unused forever.
+/// Days since the folder or its project was last used. Empty folders count as unused forever,
+/// and a model whose use is not recorded never counts as unused.
 pub fn age_days(item: &Item, now: i64) -> f64 {
+    if item.last_use == LastUse::Untracked {
+        return 0.0;
+    }
     if item.last_used == 0 { f64::INFINITY } else { (now - item.last_used) as f64 / 86400.0 }
+}
+
+/// Whether the options ask for this kind of item at all.
+fn wanted(item: &Item, o: &Options) -> bool {
+    match item.group {
+        Group::Project => true,
+        Group::Cache => o.caches,
+        Group::Model => o.models,
+    }
 }
 
 /// Whether `clean` deletes this item: the same rule as "Select unused" in the window.
@@ -138,7 +157,7 @@ pub fn picks(item: &Item, o: &Options, now: i64) -> bool {
     item.in_use_by.is_empty()
         && !item.kept
         && (o.include_caution || item.safety != Safety::Caution)
-        && (o.caches || item.group == Group::Project)
+        && wanted(item, o)
         && age_days(item, now) >= o.older_than as f64
 }
 
@@ -156,6 +175,7 @@ fn execute(mut o: Options) -> i32 {
             let line = match p.phase.as_str() {
                 "folders" if p.to_size == 0 => format!("{} folders checked, {} found", p.dirs, p.found),
                 "caches" => "Measuring package caches".to_string(),
+                "models" => "Looking at AI models".to_string(),
                 "docker" => "Asking Docker what it can free".to_string(),
                 "wsl" => "Measuring WSL disks".to_string(),
                 "processes" => "Checking running programs".to_string(),
@@ -164,7 +184,7 @@ fn execute(mut o: Options) -> i32 {
             eprint!("\r\x1b[K{line}");
         }
     });
-    let result = crate::run_scan(emit, &shared, o.roots.clone(), o.caches);
+    let result = crate::run_scan(emit, &shared, o.roots.clone(), o.caches, o.models);
     if live {
         eprint!("\r\x1b[K");
     }
@@ -176,7 +196,7 @@ fn execute(mut o: Options) -> i32 {
     }
 
     let now = now();
-    let items: Vec<&Item> = result.items.iter().filter(|i| o.caches || i.group == Group::Project).collect();
+    let items: Vec<&Item> = result.items.iter().filter(|i| wanted(i, &o)).collect();
     let picked: Vec<&Item> = items.iter().copied().filter(|i| picks(i, &o, now)).collect();
 
     if !o.clean {
@@ -290,9 +310,10 @@ fn print_table(items: &[&Item], o: &Options, now: i64) {
             "{:>10}  {:<14}  {:<12}  {}{status}",
             fmt_bytes(i.frees),
             // Docker does not record when an image or cache entry was last used.
-            if i.action.is_docker() { "not tracked".to_string() } else { fmt_age(age_days(i, now)) },
+            if i.action.is_docker() || i.last_use == LastUse::Untracked { "not tracked".to_string() } else { fmt_age(age_days(i, now)) },
             i.ecosystem,
-            i.path
+            // A model's path does not always show its name.
+            if i.group == Group::Model { format!("{}  ({})", i.label, i.path) } else { i.path.clone() }
         );
     }
 }

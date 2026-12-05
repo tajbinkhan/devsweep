@@ -888,8 +888,6 @@ pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
     let cargo_home = env("CARGO_HOME").unwrap_or_else(|| home.join(".cargo"));
     let go_cache = env("GOCACHE").unwrap_or_else(|| cache.join("go-build"));
     let go_mod = env("GOMODCACHE").unwrap_or_else(|| home.join("go").join("pkg").join("mod"));
-    let models = model_dirs(&home, env);
-    let [lm_studio, lm_studio_old] = models.lm_studio;
     let poetry = pick(local.join("pypoetry").join("Cache"), cache.join("pypoetry"));
     let deno = env("DENO_DIR").unwrap_or_else(|| pick(local.join("deno"), cache.join("deno")));
     // Roaming AppData on Windows, ~/.config on Linux, ~/Library/Application Support on macOS.
@@ -916,10 +914,6 @@ pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
     const NUGET: &[&str] = &["dotnet", "msbuild", "nuget"];
     const GO: &[&str] = &["go"];
     const ELECTRON: &[&str] = &["electron", "electron-builder"];
-    // The Ollama server keeps loaded models open, and the Windows tray app restarts it.
-    const OLLAMA: &[&str] = &["ollama", "ollama app"];
-    // The desktop app (`LM Studio.exe`, `lm-studio` on Linux), its CLI and its headless daemon.
-    const LM_STUDIO: &[&str] = &["lm studio", "lm-studio", "lms", "llmster"];
     // The emulator runs as qemu-system-* under the `emulator` launcher.
     const EMULATOR: &[&str] = &["emulator", "qemu-system-x86_64", "qemu-system-aarch64", "qemu-system-x86_64-headless", "sdkmanager"];
     const XCODE: &[&str] = &["xcode", "xcodebuild", "simulator"];
@@ -931,7 +925,6 @@ pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
         "clion", "clion64", "goland", "goland64", "rustrover", "rustrover64", "phpstorm",
         "phpstorm64", "rubymine", "rubymine64", "datagrip", "datagrip64",
     ];
-    const NONE: &[&str] = &[];
 
     use CacheAction::*;
     use Safety::*;
@@ -956,12 +949,6 @@ pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
         ("Poetry cache", "Python", poetry.join("cache"), Safe, "Downloaded again by poetry when needed", None, RemoveContents, PY),
         ("Poetry artifacts", "Python", poetry.join("artifacts"), Safe, "Downloaded again by poetry when needed", None, RemoveContents, PY),
         ("pre-commit environments", "Python", dot_cache.join("pre-commit"), Reinstall, "Installed again by the next pre-commit run, needs network", None, RemoveContents, &["pre-commit"]),
-        ("Hugging Face models", "Machine learning", models.hugging_face, Reinstall, "Downloaded again on next use, needs network", Some("Models can be many GB, and gated models need your Hugging Face login to download again."), RemoveContents, NONE),
-        ("Ollama models", "Machine learning", models.ollama, Reinstall, "ollama pull <model>, needs network", Some("Removes every model, so ollama list is empty afterwards. Models you made with ollama create are lost; the files you made them from stay."), RemoveContents, OLLAMA),
-        // LM Studio's import moves a model file into this folder, so it may hold the only copy.
-        ("LM Studio models", "Machine learning", lm_studio, Caution, "Downloaded again from LM Studio's Discover tab, needs network", Some("Models you imported from your own files are deleted too and cannot be downloaded again."), RemoveContents, LM_STUDIO),
-        ("LM Studio models", "Machine learning", lm_studio_old, Caution, "Downloaded again from LM Studio's Discover tab, needs network", Some("Models you imported from your own files are deleted too and cannot be downloaded again."), RemoveContents, LM_STUDIO),
-        ("PyTorch hub models", "Machine learning", models.torch_hub, Reinstall, "Downloaded again by torch.hub on next use, needs network", None, RemoveContents, NONE),
         ("Composer cache", "PHP", pick(local.join("Composer"), cache.join("composer")), Safe, "Downloaded again by composer when needed", None, RemoveContents, &["composer"]),
         ("Gradle caches", "Gradle", home.join(".gradle").join("caches"), Reinstall, "Downloaded again by Gradle, needs network", None, RemoveContents, GRADLE),
         ("Gradle wrapper downloads", "Gradle", home.join(".gradle").join("wrapper").join("dists"), Reinstall, "Downloaded again by ./gradlew", None, RemoveContents, GRADLE),

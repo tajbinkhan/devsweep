@@ -4,7 +4,7 @@ const dialog = window.__TAURI__.dialog;
 const opener = window.__TAURI__.opener;
 
 const $ = (id) => document.getElementById(id);
-const { fmtBytes, fmtAge, ageDays, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus } = window.DevSweepLogic;
+const { fmtBytes, fmtAge, ageDays, ageText, ageTitle, isUntracked, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, leaf, rowName, driveGains, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus } = window.DevSweepLogic;
 
 const state = {
   roots: [],
@@ -14,6 +14,11 @@ const state = {
   sort: { key: "frees", dir: "desc" },
   query: "",
   scanning: false,
+  /** Whether there is a list to show, from a scan or the last saved one. */
+  scanned: false,
+  /** Id of the row the details are about. */
+  current: null,
+  drives: [],
   elevated: false,
   canElevate: true,
   platform: "windows",
@@ -37,11 +42,10 @@ const state = {
 
 const isWindows = () => state.platform === "windows";
 const fileManager = () => (isWindows() ? "Explorer" : state.platform === "macos" ? "Finder" : "the file manager");
-const sep = () => (isWindows() ? "\\" : "/");
 
 function applyPlatformText() {
   if (isWindows()) return;
-  $("include-caches-text").textContent = "Include global caches and Docker";
+  $("include-caches-text").textContent = "Include global caches, AI models and Docker";
   $("rule-skip").innerHTML =
     state.platform === "macos"
       ? "System folders such as <code>/System</code> and <code>/Library</code>, <code>/Applications</code>, " +
@@ -80,10 +84,9 @@ function saveRoots() {
 
 /* Drives */
 
-/** How often the free space in the header is read again while the window is visible. */
+/** How often the free space is read again while the window is visible. */
 const DRIVE_REFRESH = 2000;
 let readingDrives = false;
-let drivesHtml = "";
 
 async function renderDrives() {
   // A drive that is slow to answer must not pile up requests.
@@ -92,24 +95,48 @@ async function renderDrives() {
   try {
     const drives = await invoke("list_drives");
     // An empty list means the read failed, so the last figures stay.
-    if (!drives.length) return;
-    const html = drives
-      .map((d) => {
-        const used = d.total ? 1 - d.free / d.total : 0;
-        const low = d.free / d.total < 0.1;
-        return `<div class="drive" title="${esc(d.label || d.mount)}">
-        <span class="drive-name">${esc(d.mount.length > 1 ? d.mount.replace(/[\\/]$/, "") : d.mount)}</span>
-        <div class="drive-meter ${low ? "low" : ""}"><div style="width:${(used * 100).toFixed(1)}%"></div></div>
-        <span class="drive-free">${fmtBytes(d.free)} free of ${fmtBytes(d.total)}</span>
-      </div>`;
-      })
-      .join("");
-    if (html !== drivesHtml) $("drives").innerHTML = drivesHtml = html;
+    if (drives.length) {
+      state.drives = drives;
+      drawDrives();
+    }
   } catch {
     // The next tick tries again.
   } finally {
     readingDrives = false;
   }
+}
+
+/** Draws the bars, with what the selection would give back to each drive. The elements stay
+ *  in place between draws so the bars can move to their new width. */
+function drawDrives() {
+  const list = $("drives");
+  const mounts = state.drives.map((d) => d.mount);
+  if (list.dataset.mounts !== mounts.join("|")) {
+    list.dataset.mounts = mounts.join("|");
+    list.innerHTML = state.drives
+      .map(
+        (d) => `<div class="drive" title="${esc(d.label || d.mount)}">
+        <div class="drive-top"><span class="drive-name">${esc(d.mount.length > 1 ? d.mount.replace(/[\\/]$/, "") : d.mount)}</span><span class="drive-free"></span></div>
+        <div class="drive-track"><div class="drive-used"></div><div class="drive-gain"></div></div>
+      </div>`
+      )
+      .join("");
+  }
+  const gains = driveGains(selectedItems(), mounts, isWindows());
+  state.drives.forEach((d, i) => {
+    const el = list.children[i];
+    const used = Math.max(0, d.total - d.free);
+    const gain = Math.min(gains[d.mount], used);
+    const width = (n) => `${d.total ? ((n / d.total) * 100).toFixed(2) : 0}%`;
+    el.classList.toggle("low", d.free / d.total < 0.1);
+    el.querySelector(".drive-used").style.width = width(used - gain);
+    el.querySelector(".drive-gain").style.width = width(gain);
+    // A gain too small to change the rounded figure would read "160 GB free, 160 GB after".
+    const [free, after] = [fmtBytes(d.free), fmtBytes(d.free + gain)];
+    const text = after !== free ? `${free} free, ${after} after` : `${free} free of ${fmtBytes(d.total)}`;
+    const label = el.querySelector(".drive-free");
+    if (label.textContent !== text) label.textContent = text;
+  });
 }
 
 // Free space changes during a delete and whenever another program writes, so keep reading it.
@@ -122,8 +149,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) rend
 function renderRoots() {
   $("roots").innerHTML = state.roots
     .map(
-      (r, i) => `<span class="root">${esc(r)}<button type="button" data-remove="${i}" aria-label="Remove ${esc(r)}">
-        <svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg></button></span>`
+      (r, i) => `<div class="root"><span title="${esc(r)}">${esc(r)}</span><button class="icon-btn" type="button" data-remove="${i}" title="Remove" aria-label="Remove ${esc(r)}">
+        <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>`
     )
     .join("");
   $("scan").disabled = state.roots.length === 0 || state.scanning;
@@ -151,12 +178,23 @@ $("add-root").addEventListener("click", async () => {
 /* Scanning */
 
 function showProgress(on) {
-  $("progress").hidden = !on;
   state.scanning = on;
   $("add-root").disabled = on;
   $("include-caches").disabled = on;
-  $("scan").textContent = on ? "Scanning" : "Scan";
+  showView();
   renderRoots();
+}
+
+/** The main column shows one thing: the scan, the list, or what DevSweep does. */
+function showView() {
+  const list = state.scanned && !state.scanning;
+  $("progress").hidden = !state.scanning;
+  $("results").hidden = !list;
+  $("empty").hidden = state.scanned || state.scanning;
+  $("window").classList.toggle("no-detail", !list);
+  $("scan").textContent = state.scanning ? "Scanning" : state.scanned ? "Scan again" : "Scan";
+  $("export").disabled = !list;
+  document.querySelectorAll(".tab").forEach((t) => (t.disabled = !list));
 }
 
 listen("scan-progress", ({ payload: p }) => {
@@ -168,6 +206,9 @@ listen("scan-progress", ({ payload: p }) => {
   } else if (p.phase === "caches") {
     fill.classList.add("indeterminate");
     $("progress-label").textContent = "Measuring package caches";
+  } else if (p.phase === "models") {
+    fill.classList.add("indeterminate");
+    $("progress-label").textContent = "Looking at AI models";
   } else if (p.phase === "docker") {
     fill.classList.add("indeterminate");
     $("progress-label").textContent = "Asking Docker what it can free";
@@ -191,7 +232,8 @@ $("cancel").addEventListener("click", () => invoke("cancel"));
 async function runScan() {
   if (state.scanning || !state.roots.length) return;
   showProgress(true);
-  $("notice").hidden = true;
+  showNotice("");
+  closeDetail();
   $("progress-fill").style.setProperty("--p", 0);
   $("progress-label").textContent = "Starting";
   $("progress-path").textContent = "";
@@ -217,16 +259,19 @@ async function runScan() {
 }
 
 function showResults() {
-  $("empty").hidden = true;
-  $("table-wrap").hidden = false;
-  $("footer").hidden = false;
+  state.scanned = true;
+  state.current = null;
+  showView();
   render();
+  $("table-wrap").scrollTop = 0;
 }
 
 function showNotice(text) {
-  $("notice").textContent = text;
+  $("notice-text").textContent = text;
   $("notice").hidden = !text;
 }
+
+$("notice-hide").addEventListener("click", () => showNotice(""));
 
 /* Selection */
 
@@ -275,20 +320,95 @@ $("rows").addEventListener("click", (e) => {
   renderSelection(rows);
 });
 
-$("rows").addEventListener("click", async (e) => {
-  const reveal = e.target.closest("[data-reveal]");
-  if (reveal) {
-    try { await opener.revealItemInDir(reveal.dataset.reveal); } catch (err) { showNotice(String(err)); }
-    return;
-  }
-  const keep = e.target.closest("[data-keep]");
-  if (keep) {
-    const path = keep.dataset.keep;
-    const next = state.keep.includes(path) ? state.keep.filter((k) => k !== path) : [...state.keep, path];
-    await saveKeep(next);
-  }
+$("rows").addEventListener("click", (e) => {
+  if (e.target.closest("input")) return;
+  const row = e.target.closest("tr");
+  if (!row) return;
   const users = e.target.closest("[data-users]");
-  if (users) await askToStop(users.dataset.users);
+  if (users) askToStop(users.dataset.users);
+  else showDetail(row.dataset.row);
+});
+
+// Arrow keys walk the list and Space ticks the current row.
+$("rows").addEventListener("keydown", (e) => {
+  const row = e.target.closest("tr");
+  if (!row) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const next = e.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+    if (!next) return;
+    setCurrent(next.dataset.row);
+    next.querySelector(".name").focus({ preventScroll: true });
+    next.scrollIntoView({ block: "nearest" });
+  } else if (e.key === " " && e.target.matches(".name")) {
+    e.preventDefault();
+    row.querySelector("input").click();
+  }
+});
+
+/* Details of the current row */
+
+/** Marks a row as the one the details are about. Only touches the old row, the new one and the
+ *  details, so long lists stay quick. */
+function setCurrent(id) {
+  state.current = id;
+  const mark = (tr, on) => {
+    if (!tr) return;
+    tr.classList.toggle("current", on);
+    // One stop for the Tab key in the whole list; the arrow keys do the rest.
+    tr.querySelector(".name").tabIndex = on ? 0 : -1;
+  };
+  mark($("rows").querySelector("tr.current"), false);
+  mark($("rows").querySelector(`tr[data-row="${CSS.escape(id)}"]`), true);
+  renderDetail();
+}
+
+/** In a narrow window the details lie over the list, so they only open when asked for. */
+function showDetail(id) {
+  setCurrent(id);
+  $("detail").classList.add("open");
+  $("detail").scrollTop = 0;
+}
+
+function closeDetail() {
+  $("detail").classList.remove("open");
+}
+
+$("detail-close").addEventListener("click", () => {
+  closeDetail();
+  $("rows").querySelector("tr.current .name")?.focus();
+});
+
+$("detail-body").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-do]");
+  const it = state.items.find((i) => i.id === state.current);
+  if (!btn || !it) return;
+  if (btn.dataset.do === "reveal") {
+    try { await opener.revealItemInDir(it.path); } catch (err) { showNotice(String(err)); }
+  } else if (btn.dataset.do === "keep") {
+    const path = keepPath(it);
+    await saveKeep(state.keep.includes(path) ? state.keep.filter((k) => k !== path) : [...state.keep, path]);
+    $("detail-body").querySelector('[data-do="keep"]')?.focus();
+  } else if (btn.dataset.do === "kept") {
+    openKeep();
+  } else if (btn.dataset.do === "stop") {
+    await askToStop(it.id);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if ($("menu").open) {
+    $("menu").open = false;
+    $("menu").querySelector("summary").focus();
+  } else if ($("detail").classList.contains("open")) {
+    $("detail-close").click();
+  }
+});
+
+/* The menu closes on any click outside it, and once something in it is picked. */
+document.addEventListener("click", (e) => {
+  if ($("menu").open && !e.target.closest("#menu summary")) $("menu").open = false;
 });
 
 /* Stopping the programs that hold a folder */
@@ -313,7 +433,7 @@ async function askToStop(id) {
   }
   stopping = { it, pids: procs.map((p) => p.pid) };
   const one = procs.length === 1;
-  $("stop-title").textContent = `Stop ${one ? "the program" : `${procs.length} programs`} using ${it.label}?`;
+  $("stop-title").textContent = `Stop ${one ? "the program" : `${procs.length} programs`} using ${rowName(it)}?`;
   $("stop-lead").textContent =
     `${it.path} is in use. DevSweep can stop ${one ? "this program" : "these programs"}, and anything ${one ? "it" : "they"} started, so the folder can be deleted:`;
   $("stop-list").innerHTML = procs
@@ -350,8 +470,8 @@ async function stopUsers(it, pids) {
   parts.push(...report.failed);
   parts.push(
     free
-      ? `${it.label} is selected. Click Delete selected to remove it.`
-      : `${it.label} is still in use by ${it.inUseBy.join(", ")}.`,
+      ? `${rowName(it)} is selected. Click Delete to remove it.`
+      : `${rowName(it)} is still in use by ${it.inUseBy.join(", ")}.`,
   );
   showNotice(parts.join(" "));
 }
@@ -361,8 +481,11 @@ async function stopUsers(it, pids) {
 document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => {
     state.tab = t.dataset.tab;
+    state.anchor = null;
+    closeDetail();
     document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
     render();
+    $("table-wrap").scrollTop = 0;
   })
 );
 
@@ -371,11 +494,11 @@ $("query").addEventListener("input", (e) => {
   render();
 });
 
-document.querySelectorAll("th.sortable").forEach((th) =>
-  th.addEventListener("click", () => {
+document.querySelectorAll("th[data-sort]").forEach((th) =>
+  th.querySelector("button").addEventListener("click", () => {
     const key = th.dataset.sort;
     if (state.sort.key === key) state.sort.dir = state.sort.dir === "desc" ? "asc" : "desc";
-    else state.sort = { key, dir: key === "path" || key === "ecosystem" ? "asc" : "desc" };
+    else state.sort = { key, dir: key === "name" || key === "ecosystem" ? "asc" : "desc" };
     render();
   })
 );
@@ -387,10 +510,12 @@ function visibleItems() {
       it.group === state.tab &&
       (!q || it.path.toLowerCase().includes(q) || it.label.toLowerCase().includes(q) || it.ecosystem.toLowerCase().includes(q))
   );
-  const { key, dir } = state.sort;
+  const { dir } = state.sort;
+  const { key } = state.sort;
+  const value = key === "name" ? rowName : (it) => it[key];
   const m = dir === "asc" ? 1 : -1;
   list.sort((a, b) => {
-    const x = a[key], y = b[key];
+    const x = value(a), y = value(b);
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * m;
   });
   return list;
@@ -425,10 +550,11 @@ function renderKeep() {
     .join("");
 }
 
-$("show-keep").addEventListener("click", () => {
+function openKeep() {
   renderKeep();
   $("keep").showModal();
-});
+}
+$("show-keep").addEventListener("click", openKeep);
 $("keep-list").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-unkeep]");
   if (btn) saveKeep(state.keep.filter((k) => k !== btn.dataset.unkeep));
@@ -448,7 +574,7 @@ $("export").addEventListener("click", async () => {
   if (!path) return;
   try {
     const n = await invoke("export", { path });
-    showNotice(`Saved ${n} folder${n === 1 ? "" : "s"} to ${path}.`);
+    showNotice(`Saved ${n} row${n === 1 ? "" : "s"} to ${path}.`);
   } catch (err) {
     showNotice(String(err));
   }
@@ -456,76 +582,133 @@ $("export").addEventListener("click", async () => {
 
 /* Rendering */
 
-const REVEAL_ICON = `<svg viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/></svg>`;
-const KEEP_ICON = `<svg viewBox="0 0 16 16"><path d="M4 2.5h8v11l-4-3-4 3z"/></svg>`;
+const icon = (path) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}"/></svg>`;
+const ICON = {
+  safe: icon("M13 8a5 5 0 1 1-1.6-3.7M13 2v3h-3"),
+  reinstall: icon("M8 2.5v7M5 7l3 3 3-3M3 13h10"),
+  caution: icon("M8 2.5 14 13H2zM8 6.5v3M8 11.3v.1"),
+  locked: icon("M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5"),
+  kept: icon("M4.5 2.5h7v11L8 10.8l-3.5 2.7z"),
+  reveal: icon("M2 4.5v8h12v-7H8L6.5 3.5H2z"),
+};
 
-/** Tooltip for the age column: both dates that go into "last used". */
-function ageTitle(it) {
-  if (isDocker(it)) return "Docker does not record when an image or cache entry was last used";
-  const parts = [];
-  if (it.projectActive) parts.push(`Project last changed ${fmtAge(it.projectActive)}`);
-  parts.push(`Folder last written ${fmtAge(it.lastWrite)}`);
-  return parts.join(". ");
+/** Hard links can make a folder look bigger than what deleting it gives back. */
+const isShared = (it) => it.bytes > it.frees * 1.1 && it.bytes - it.frees > 1024 * 1024;
+
+/** Why the size is not simply the size of the files. Empty when it is. */
+function sizeNote(it) {
+  if (isDisk(it)) return `The disk file takes ${fmtBytes(it.bytes)}. Compacting it should give back about ${fmtBytes(it.frees)}, the part the Linux files inside do not use.`;
+  if (isDocker(it)) return "The size is what docker system df says a prune can free.";
+  if (!isShared(it)) return "";
+  return it.action === "ollama_model"
+    ? `The model takes ${fmtBytes(it.bytes)}, but deleting it alone frees ${fmtBytes(it.frees)}. Other Ollama models use the rest of its files, which are deleted with the last of them.`
+    : `The files add up to ${fmtBytes(it.bytes)}, but deleting the folder frees ${fmtBytes(it.frees)}. Some files are hard links: counted once per link, or shared with files outside this folder that stay on disk.`;
+}
+
+/** How a row comes back, or why it is locked. In the list, "In use" is a button. */
+function badge(it, button) {
+  if (it.kept) return `<span class="badge kept" title="On the keep list">${ICON.kept}Kept</span>`;
+  if (it.inUseBy.length) {
+    const more = it.inUseBy.length - 1;
+    const text = `${ICON.locked}In use by ${esc(it.inUseBy[0].split(" ")[0])}${more ? ` +${more}` : ""}`;
+    return button
+      ? `<button class="badge locked" type="button" data-users="${esc(it.id)}" title="In use by ${esc(it.inUseBy.join(", "))}. Click to stop ${more ? "them" : "it"}.">${text}</button>`
+      : `<span class="badge locked">${text}</span>`;
+  }
+  const s = SAFETY[it.safety];
+  return `<span class="badge ${s.cls}" title="${esc(it.note || "")}">${ICON[it.safety]}${s.label}</span>`;
+}
+
+/** The project in bold, then the folder. The path tells apart projects with the same name. */
+function nameHtml(it) {
+  const project = it.group === "project" ? leaf(it.project) : "";
+  return project ? `<b>${esc(project)}</b> <span>${esc(it.label)}</span>` : `<b>${esc(it.label)}</b>`;
 }
 
 function render() {
   const rows = visibleItems();
   const max = Math.max(1, maxOf(rows.map((r) => r.frees)));
+  if (!rows.some((r) => r.id === state.current)) state.current = rows[0]?.id ?? null;
+  // The rows are replaced, so a focused one has to be found again.
+  const focused = $("rows").contains(document.activeElement) ? document.activeElement : null;
+  const focusRow = focused?.closest("tr").dataset.row;
+  const focusOn = focused?.matches("input") ? "input" : ".name";
 
   $("rows").innerHTML = rows
     .map((it) => {
       const locked = !selectable(it);
       const sel = state.selected.has(it.id) && !locked;
-      const kept = state.keep.includes(keepPath(it));
-      const s = SAFETY[it.safety];
-      const days = ageDays(it);
-      const name = it.group === "project"
-        ? `<span>${esc(it.label)}</span><span class="proj">${esc(projectName(it))}</span>`
-        : `<span>${esc(it.label)}</span>`;
-      const badge = it.kept
-        ? `<span class="badge kept" title="On the keep list">Kept</span>`
-        : it.inUseBy.length
-        ? `<button class="badge locked" type="button" data-users="${esc(it.id)}" title="In use by ${esc(it.inUseBy.join(", "))}. Click to stop ${it.inUseBy.length === 1 ? "it" : "them"}.">In use by ${esc(it.inUseBy[0].split(" ")[0])}${it.inUseBy.length > 1 ? ` +${it.inUseBy.length - 1}` : ""}</button>`
-        : `<span class="badge ${s.cls}" title="${esc(it.note || "")}">${s.label}</span>`;
-      // Hard links can make a folder look bigger than what deleting it gives back.
-      const shared = it.bytes > it.frees * 1.1 && it.bytes - it.frees > 1024 * 1024;
-      const sizeTitle = isDisk(it)
-        ? `The disk file takes ${fmtBytes(it.bytes)}. Compacting it should give back about ${fmtBytes(it.frees)}, the part the Linux files inside do not use.`
-        : isDocker(it)
-        ? "What docker system df says a prune can free"
-        : shared
-        ? `The files add up to ${fmtBytes(it.bytes)}, but deleting the folder frees ${fmtBytes(it.frees)}. Some files are hard links: counted once per link, or shared with files outside this folder that stay on disk.`
-        : `${it.files.toLocaleString()} files`;
-      const reveal = isDocker(it)
-        ? ""
-        : `<button class="icon-btn" type="button" data-reveal="${esc(it.path)}" title="Show in ${fileManager()}" aria-label="Show ${esc(it.path)} in ${fileManager()}">${REVEAL_ICON}</button>`;
-      return `<tr class="${sel ? "selected" : ""} ${locked ? "locked" : ""}">
+      const current = it.id === state.current;
+      const recent = ageDays(it) < 7 && !isDocker(it) && !isUntracked(it) && it.lastUse !== "never_read";
+      return `<tr class="${sel ? "selected" : ""} ${locked ? "locked" : ""} ${current ? "current" : ""}" data-row="${esc(it.id)}">
         <td class="col-check"><input type="checkbox" data-id="${esc(it.id)}" ${sel ? "checked" : ""} ${locked ? "disabled" : ""} aria-label="Select ${esc(it.path)}"></td>
-        <td title="${esc(sizeTitle)}"><div class="size">${fmtBytes(it.frees)}${shared ? `<span class="size-of">of ${fmtBytes(it.bytes)}</span>` : ""}</div><div class="size-bar"><div style="width:${((it.frees / max) * 100).toFixed(1)}%"></div></div></td>
-        <td><div class="folder-name">${name}</div><div class="folder-path" title="${esc(it.path)}">${esc(it.path)}</div></td>
+        <td title="${esc(sizeNote(it) || `${it.files.toLocaleString()} files`)}"><div class="size"><b>${fmtBytes(it.frees)}</b><i style="width:${((it.frees / max) * 100).toFixed(1)}%"></i></div></td>
+        <td title="${esc(it.path)}"><button class="name" type="button" tabindex="${current ? 0 : -1}">${nameHtml(it)}</button></td>
         <td class="eco">${esc(it.ecosystem)}</td>
-        <td class="age ${days < 7 && !isDocker(it) ? "recent" : ""}" title="${esc(ageTitle(it))}">${isDocker(it) ? "Not tracked" : fmtAge(it.lastUsed)}</td>
-        <td>${badge}<span class="restore" title="${esc(it.restore)}">${esc(it.restore)}</span></td>
-        <td><div class="row-actions">
-          <button class="icon-btn ${kept ? "on" : ""}" type="button" data-keep="${esc(keepPath(it))}" aria-pressed="${kept}"
-            title="${kept ? "Stop keeping" : "Keep: never offer"} ${esc(keepPath(it))}" aria-label="${kept ? "Stop keeping" : "Keep"} ${esc(keepPath(it))}">${KEEP_ICON}</button>
-          ${reveal}
-        </div></td>
+        <td class="age ${recent ? "recent" : ""}" title="${esc(ageTitle(it))}">${ageText(it)}</td>
+        <td>${badge(it, true)}</td>
       </tr>`;
     })
     .join("");
-  $("table-empty").hidden = rows.length > 0;
+  if (focusRow) [...$("rows").children].find((tr) => tr.dataset.row === focusRow)?.querySelector(focusOn).focus({ preventScroll: true });
 
-  for (const g of ["project", "cache"]) {
+  const models = state.tab === "model";
+  $("table-empty").hidden = rows.length > 0;
+  $("table-empty").textContent = state.query
+    ? `Nothing here matches "${$("query").value.trim()}".`
+    : models ? "No AI models found." : state.tab === "cache" ? "No global caches found." : "No project folders found.";
+  $("col-name").textContent = models ? "Model" : "Folder";
+  $("col-used").title = models
+    ? "When the model's files were last read, where the system records that"
+    : "The later of when the folder was last written and when its project was last changed";
+
+  for (const g of ["project", "cache", "model"]) {
     const list = state.items.filter((i) => i.group === g);
-    $(`count-${g}`).textContent = list.length ? `${list.length} · ${fmtBytes(list.reduce((a, b) => a + b.frees, 0))}` : "0";
+    $(`count-${g}`).textContent = list.length ? fmtBytes(list.reduce((a, b) => a + b.frees, 0)) : "None";
+    $(`count-${g}`).title = noun(list);
   }
 
-  document.querySelectorAll("th.sortable").forEach((th) => {
-    if (th.dataset.sort === state.sort.key) th.dataset.dir = state.sort.dir;
-    else delete th.dataset.dir;
+  document.querySelectorAll("th[data-sort]").forEach((th) => {
+    if (th.dataset.sort === state.sort.key) th.setAttribute("aria-sort", state.sort.dir === "desc" ? "descending" : "ascending");
+    else th.removeAttribute("aria-sort");
   });
+  renderDetail();
   renderSelection(rows);
+}
+
+/** Everything known about the current row, including what the list only has room to hint at. */
+function renderDetail() {
+  const it = state.items.find((i) => i.id === state.current);
+  if (!it) {
+    $("detail-body").innerHTML = "";
+    closeDetail();
+    return;
+  }
+  const keeps = state.keep.includes(keepPath(it));
+  const size = sizeNote(it);
+  const files = !isDocker(it) && !isDisk(it) ? `<dt>Files</dt><dd>${it.files.toLocaleString()}</dd>` : "";
+  const keep = it.kept && !keeps
+    ? `<button class="btn ghost" type="button" data-do="kept" title="A folder above this one is kept">${ICON.kept}Kept folders</button>`
+    : `<button class="btn ghost" type="button" data-do="keep" title="${keeps ? "Offer it again" : "Never offer"}: ${esc(keepPath(it))}">${ICON.kept}${keeps ? "Stop keeping" : it.project ? "Keep project" : "Keep"}</button>`;
+  const stop = it.inUseBy.length && !it.kept
+    ? `<p class="more">In use by ${esc(it.inUseBy.join(", "))}.</p>`
+    : "";
+  $("detail-body").innerHTML = `<h2>${esc(rowName(it))}</h2>
+    <p class="path">${esc(it.path)}</p>
+    <dl><dt>Frees</dt><dd><strong>${fmtBytes(it.frees)}</strong></dd>
+      <dt>Last used</dt><dd>${ageText(it)}</dd>
+      <dt>Type</dt><dd>${esc(it.ecosystem)}</dd>${files}</dl>
+    <p class="more">${esc(ageTitle(it))}.</p>
+    ${size ? `<p class="more">${esc(size)}</p>` : ""}
+    <h3>${badge(it, false)}</h3>
+    ${stop}
+    <p class="restore">${esc(it.restore)}</p>
+    ${it.note ? `<p class="${it.safety === "caution" ? "caution-note" : "more"}">${esc(it.note)}</p>` : ""}
+    <div class="detail-actions">
+      ${stop ? `<button class="btn ghost" type="button" data-do="stop">Stop ${it.inUseBy.length === 1 ? "it" : "them"}</button>` : ""}
+      ${keep}
+      ${isDocker(it) ? "" : `<button class="btn ghost" type="button" data-do="reveal">${ICON.reveal}Show in ${fileManager()}</button>`}
+    </div>`;
 }
 
 /** The select-all box and the footer totals. */
@@ -537,16 +720,17 @@ function renderSelection(rows) {
   all.indeterminate = n > 0 && n < pickable.length;
 
   const chosen = selectedItems();
+  // The button deletes what is ticked in every list, so say when some of it is out of sight.
+  const unseen = chosen.length - n;
   $("sel-count").textContent = chosen.length;
-  $("sel-size").textContent = fmtBytes(chosen.reduce((a, b) => a + b.frees, 0));
+  $("sel-hidden").textContent = unseen ? `, ${unseen} not shown in this list` : "";
   $("clean").disabled = chosen.length === 0;
+  $("clean").textContent = chosen.length ? `${cleanVerb(chosen)} ${fmtBytes(chosen.reduce((a, b) => a + b.frees, 0))}` : "Delete selected";
+  drawDrives();
 }
 
-function projectName(it) {
-  if (!it.project) return "";
-  const parts = it.project.split(/[\\/]/).filter(Boolean);
-  return parts.slice(-2).join(sep());
-}
+/** Docker and WSL disks are cleaned, not deleted. */
+const cleanVerb = (items) => (items.every((i) => !isDocker(i) && !isDisk(i)) ? "Delete" : "Clean");
 
 function selectedItems() {
   return state.items.filter((i) => state.selected.has(i.id) && selectable(i));
@@ -558,7 +742,7 @@ $("clean").addEventListener("click", () => {
   const chosen = selectedItems();
   if (!chosen.length) return;
   const total = chosen.reduce((a, b) => a + b.frees, 0);
-  const verb = chosen.every((i) => !isDocker(i) && !isDisk(i)) ? "Delete" : "Clean";
+  const verb = cleanVerb(chosen);
   $("confirm-title").textContent = `${verb} ${noun(chosen)}?`;
   $("confirm-lead").textContent = `This frees up to ${fmtBytes(total)}. Here is how each kind comes back:`;
 
@@ -639,6 +823,9 @@ function showReport(report, error) {
   const removed = new Set(ok.map((o) => o.id));
   state.items = state.items.filter((i) => !removed.has(i.id));
   for (const id of removed) state.selected.delete(id);
+  // Ollama models that shared files with a deleted one now free more.
+  const changed = new Map(report.changed.map((i) => [i.id, i]));
+  for (const it of state.items) if (changed.has(it.id)) it.frees = changed.get(it.id).frees;
 
   $("report-title").textContent = failed.length ? "Finished with some problems" : "Done";
   const measured = Math.max(0, report.measuredBytes);
@@ -898,7 +1085,7 @@ $("restart-admin").addEventListener("click", async () => {
   state.platform = info.platform;
   state.version = info.version;
   state.updateMode = info.updateMode;
-  $("about-open").textContent = `v${info.version}`;
+  $("version").textContent = info.version;
   try { state.settings = await invoke("get_settings"); } catch {}
   // In the background: the list must not wait for GitHub.
   if (state.settings.checkUpdates) checkForUpdate(false);

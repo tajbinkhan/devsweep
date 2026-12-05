@@ -27,8 +27,35 @@
     return `${y} year${y === "1" ? "" : "s"} ago`;
   }
 
-  /** Days since the folder or its project was last used. Empty folders are unused forever. */
+  /** An AI model on a system that does not record when files are read. */
+  function isUntracked(item) {
+    return item.lastUse === "untracked";
+  }
+
+  /** The "Last used" cell. */
+  function ageText(item, now = Date.now() / 1000) {
+    if (isDocker(item) || isUntracked(item)) return "Not tracked";
+    if (item.lastUse === "never_read") return "Not since download";
+    return fmtAge(item.lastUsed, now);
+  }
+
+  /** Its tooltip: the dates behind "last used". */
+  function ageTitle(item, now = Date.now() / 1000) {
+    if (isDocker(item)) return "Docker does not record when an image or cache entry was last used";
+    const age = (t) => fmtAge(t, now);
+    if (isUntracked(item)) return `Downloaded ${age(item.lastWrite)}. This system does not record when files are read, so there is no last use to show.`;
+    if (item.lastUse === "never_read") return `Downloaded ${age(item.lastWrite)}, and its files were not read since`;
+    if (item.lastUse === "read") return `Files last read ${age(item.lastUsed)}. Downloaded ${age(item.lastWrite)}. A backup or virus scan that reads the files counts as a use too.`;
+    const parts = [];
+    if (item.projectActive) parts.push(`Project last changed ${age(item.projectActive)}`);
+    parts.push(`Folder last written ${age(item.lastWrite)}`);
+    return parts.join(". ");
+  }
+
+  /** Days since the folder or its project was last used. Empty folders are unused forever, and
+   *  a model whose use is not recorded never counts as unused. */
   function ageDays(item, now = Date.now() / 1000) {
+    if (isUntracked(item)) return 0;
     return item.lastUsed ? (now - item.lastUsed) / DAY : Infinity;
   }
 
@@ -63,9 +90,43 @@
     return item.action === "compact_disk";
   }
 
-  /** "3 folders" when every item is a folder on disk, "3 items" once Docker or a disk is among them. */
+  /** The last part of a path, whichever separator it uses. */
+  function leaf(path) {
+    return String(path || "").split(/[\\/]/).filter(Boolean).pop() || "";
+  }
+
+  /** What a row leads with, and what the name column sorts by: "storefront node_modules" for a
+   *  project folder, the label alone for anything else. */
+  function rowName(item) {
+    const project = item.group === "project" ? leaf(item.project) : "";
+    return project ? `${project} ${item.label}` : item.label;
+  }
+
+  /**
+   * How much each drive gets back when `items` are cleaned, keyed by mount. A path belongs to
+   * the longest mount it sits under. Docker rows are left out: their path is a command, and
+   * what they free often stays inside Docker's virtual disk.
+   */
+  function driveGains(items, mounts, ignoreCase = true) {
+    const key = (p) => (ignoreCase ? p.toLowerCase() : p);
+    const under = mounts
+      .map((mount) => ({ mount, base: key(mount).replace(/[\\/]+$/, "") }))
+      .sort((a, b) => b.base.length - a.base.length);
+    const gains = Object.fromEntries(mounts.map((m) => [m, 0]));
+    for (const item of items) {
+      if (isDocker(item)) continue;
+      const path = key(item.path);
+      const home = under.find(({ base }) => path.startsWith(base) && /^([\\/]|$)/.test(path.slice(base.length)));
+      if (home) gains[home.mount] += item.frees;
+    }
+    return gains;
+  }
+
+  /** "3 folders" when every item is a folder on disk, "3 models" when every one is an AI model,
+   *  and "3 items" for Docker, disks or a mix. */
   function noun(items, n = items.length) {
-    const word = items.every((i) => !isDocker(i) && !isDisk(i)) ? "folder" : "item";
+    const models = items.filter((i) => i.group === "model").length;
+    const word = models && models === items.length ? "model" : !models && items.every((i) => !isDocker(i) && !isDisk(i)) ? "folder" : "item";
     return `${n} ${word}${n === 1 ? "" : "s"}`;
   }
 
@@ -157,7 +218,7 @@
     return text;
   }
 
-  const api = { DAY, fmtBytes, fmtAge, ageDays, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus };
+  const api = { DAY, fmtBytes, fmtAge, ageDays, ageText, ageTitle, isUntracked, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, leaf, rowName, driveGains, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DevSweepLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -315,6 +315,23 @@ pub fn remove_dir(path: &Path) -> Result<(), Failure> {
     })
 }
 
+/// Deletes one file. The folder that holds it goes through the same checks as a folder that
+/// is deleted.
+pub fn remove_file(path: &Path) -> Result<(), Failure> {
+    guard(path.parent().ok_or("Path has no folder")?)?;
+    if fs::symlink_metadata(path).map_err(|e| e.to_string())?.is_dir() {
+        return Err("Path is a folder, not a file".into());
+    }
+    let result = remove_entry(path).or_else(|_| {
+        make_removable(path);
+        remove_entry(path)
+    });
+    match result {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => summarize(vec![(format!("{}: {e}", path.display()), denied(&e))]),
+        _ => Ok(()),
+    }
+}
+
 pub fn remove_contents(path: &Path) -> Result<(), Failure> {
     guard(path)?;
     summarize(remove_children(path))

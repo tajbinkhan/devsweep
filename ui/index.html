@@ -7,128 +7,155 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-        <rect x="1" y="1" width="30" height="30" rx="8" fill="var(--logo-bg)" />
-        <rect x="7" y="8" width="18" height="4" rx="2" fill="var(--logo-dim)" />
-        <rect x="7" y="14" width="12.5" height="4" rx="2" fill="var(--logo-fg)" />
-        <rect x="7" y="20" width="7" height="4" rx="2" fill="var(--accent)" />
-      </svg>
-      <div>
-        <h1>DevSweep <button class="version" id="about-open" type="button" title="About DevSweep and updates"></button> <span class="admin-badge" id="admin-badge" hidden>Administrator</span></h1>
-        <p class="tagline">Removes build output and package caches that your tools can rebuild</p>
-      </div>
-    </div>
-    <div class="drives" id="drives" aria-label="Drives"></div>
-  </header>
-
   <div class="update" id="update" role="status" hidden>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>
     <span id="update-text"></span>
-    <button class="btn ghost small" id="update-notes" type="button">What's new</button>
+    <button class="btn plain small" id="update-notes" type="button">What's new</button>
     <div class="spacer"></div>
-    <button class="btn ghost small" id="update-skip" type="button">Skip this version</button>
+    <button class="btn plain small" id="update-skip" type="button">Skip this version</button>
     <button class="btn primary small" id="update-go" type="button">Update and restart</button>
     <button class="icon-btn" id="update-hide" type="button" aria-label="Hide until next start" title="Hide until next start">
-      <svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+      <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></svg>
     </button>
   </div>
 
-  <section class="where" aria-labelledby="where-title">
-    <div class="where-head">
-      <h2 id="where-title">Where to look</h2>
-      <label class="switch">
-        <input type="checkbox" id="include-caches" checked />
-        <span class="track" aria-hidden="true"></span>
-        <span id="include-caches-text">Include global caches, Docker and WSL</span>
-      </label>
-    </div>
-    <div class="where-row">
-      <div class="roots" id="roots"></div>
-      <button class="btn ghost" id="add-root" type="button">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-        Add folder
-      </button>
-      <div class="spacer"></div>
-      <button class="btn ghost" id="schedule-open" type="button" title="Clean up on a schedule">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>
-        <span id="schedule-label">Schedule</span>
-      </button>
-      <button class="btn primary" id="scan" type="button">Scan</button>
-    </div>
-    <div class="progress" id="progress" hidden>
-      <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
-      <div class="progress-text">
-        <span id="progress-label">Starting</span>
-        <span class="progress-path" id="progress-path"></span>
-      </div>
-      <button class="btn ghost small" id="cancel" type="button">Cancel</button>
-    </div>
-    <p class="notice" id="notice" hidden></p>
-  </section>
-
-  <main class="results" id="results">
-    <div class="empty" id="empty">
-      <h2>Nothing scanned yet</h2>
-      <p>DevSweep looks for folders that a build tool or package manager recreates on its own, such as
-        <code>node_modules</code>, <code>.next</code> and Rust <code>target</code>, and for package caches such as the npm and Cargo caches.</p>
-      <ul class="rules">
-        <li>A folder only counts when its project file sits next to it, for example <code>node_modules</code> next to <code>package.json</code>.</li>
-        <li id="rule-skip">Program Files, AppData, editor extensions, game libraries and <code>.git</code> are never scanned, so installed programs are not touched.</li>
-        <li>Folders used by a running dev server, build or program are locked and cannot be selected.</li>
-        <li>Everything is checked again right before it is deleted.</li>
-      </ul>
-    </div>
-
-    <div class="table-wrap" id="table-wrap" hidden>
-      <div class="toolbar">
-        <div class="tabs" role="tablist">
-          <button role="tab" class="tab" data-tab="project" aria-selected="true">Project folders <span class="count" id="count-project"></span></button>
-          <button role="tab" class="tab" data-tab="cache" aria-selected="false">Global caches <span class="count" id="count-cache"></span></button>
+  <div class="window no-detail" id="window">
+    <aside class="side">
+      <header class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#14534a" />
+          <rect x="7" y="8" width="18" height="4" rx="2" fill="#7fa69b" />
+          <rect x="7" y="14" width="12.5" height="4" rx="2" fill="#ecf8f0" />
+          <rect x="7" y="20" width="7" height="4" rx="2" fill="#34d399" />
+        </svg>
+        <div class="brand-text">
+          <h1>DevSweep</h1>
+          <span class="admin-badge" id="admin-badge" hidden>Administrator</span>
         </div>
-        <div class="spacer"></div>
-        <label class="search">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
-          <input type="search" id="query" placeholder="Filter by path or type" />
-        </label>
-        <div class="select-unused">
-          <button class="btn ghost small" id="select-unused" type="button">Select unused for</button>
-          <select id="unused-days" aria-label="Days unused">
-            <option value="7">7 days</option>
-            <option value="30" selected>30 days</option>
-            <option value="90">90 days</option>
-            <option value="0">any age</option>
-          </select>
+        <details class="menu" id="menu">
+          <summary class="icon-btn" aria-label="More" title="More">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4" /></svg>
+          </summary>
+          <div class="menu-list">
+            <button id="show-keep" type="button">Kept folders <span class="count" id="keep-count">0</span></button>
+            <button id="export" type="button" title="Save the list as CSV or JSON" disabled>Export the list</button>
+            <button id="about-open" type="button">About and updates <span class="count" id="version"></span></button>
+          </div>
+        </details>
+      </header>
+
+      <div class="side-scroll">
+        <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="What was found">
+          <button role="tab" class="tab" data-tab="project" aria-selected="true" disabled>Project folders <span class="count" id="count-project"></span></button>
+          <button role="tab" class="tab" data-tab="cache" aria-selected="false" disabled>Global caches <span class="count" id="count-cache"></span></button>
+          <button role="tab" class="tab" data-tab="model" aria-selected="false" disabled>AI models <span class="count" id="count-model"></span></button>
         </div>
-        <button class="btn ghost small" id="select-none" type="button">Clear selection</button>
-        <button class="btn ghost small" id="show-keep" type="button" title="Folders that are never offered">Kept <span class="count" id="keep-count">0</span></button>
-        <button class="btn ghost small" id="export" type="button" title="Save the list as CSV or JSON">Export</button>
+
+        <section class="side-section" aria-labelledby="where-title">
+          <h2 id="where-title">Where to look</h2>
+          <div class="roots" id="roots"></div>
+          <button class="btn ghost wide" id="add-root" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+            Add folder
+          </button>
+          <label class="include">
+            <input type="checkbox" id="include-caches" checked />
+            <span id="include-caches-text">Include global caches, AI models, Docker and WSL</span>
+          </label>
+        </section>
+
+        <section class="side-section" aria-labelledby="drives-title">
+          <h2 id="drives-title">Drives</h2>
+          <div class="drives" id="drives"></div>
+        </section>
       </div>
 
-      <table class="items">
-        <thead>
-          <tr>
-            <th class="col-check"><input type="checkbox" id="check-all" aria-label="Select all shown" /></th>
-            <th class="col-size sortable" data-sort="frees" title="Space that deleting the folder gives back">Size</th>
-            <th class="col-folder sortable" data-sort="path">Folder</th>
-            <th class="col-eco sortable" data-sort="ecosystem">Type</th>
-            <th class="col-age sortable" data-sort="lastUsed" title="The later of when the folder was last written and when its project was last changed">Last used</th>
-            <th class="col-safety">How it comes back</th>
-            <th class="col-act"><span class="sr">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <p class="table-empty" id="table-empty" hidden>No folders match.</p>
-    </div>
-  </main>
+      <div class="side-foot">
+        <button class="btn ghost" id="schedule-open" type="button" title="Clean up on a schedule">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>
+          <span id="schedule-label">Schedule</span>
+        </button>
+        <button class="btn primary" id="scan" type="button">Scan</button>
+      </div>
+    </aside>
 
-  <footer class="footer" id="footer" hidden>
-    <div class="sel-summary"><strong id="sel-count">0</strong> selected, <strong id="sel-size">0 B</strong></div>
-    <div class="spacer"></div>
-    <button class="btn danger" id="clean" type="button" disabled>Delete selected</button>
-  </footer>
+    <main class="main">
+      <div class="notice" id="notice" role="status" hidden>
+        <span id="notice-text"></span>
+        <button class="icon-btn" id="notice-hide" type="button" aria-label="Hide this message" title="Hide this message">
+          <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+        </button>
+      </div>
+
+      <div class="empty" id="empty">
+        <h2>Find build folders you can delete</h2>
+        <p>DevSweep looks for folders that a build tool or package manager recreates on its own, such as
+          <code>node_modules</code>, <code>.next</code> and Rust <code>target</code>, and for package caches such as the npm and Cargo caches.</p>
+        <ul class="rules">
+          <li>A folder only counts when its project file sits next to it, for example <code>node_modules</code> next to <code>package.json</code>.</li>
+          <li id="rule-skip">Program Files, AppData, editor extensions, game libraries and <code>.git</code> are never scanned, so installed programs are not touched.</li>
+          <li>Folders used by a running dev server, build or program are locked and cannot be selected.</li>
+          <li>Everything is checked again right before it is deleted.</li>
+        </ul>
+      </div>
+
+      <div class="progress" id="progress" hidden>
+        <h2 id="progress-label">Starting</h2>
+        <p class="progress-path" id="progress-path"></p>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <button class="btn ghost" id="cancel" type="button">Cancel</button>
+      </div>
+
+      <div class="results" id="results" hidden>
+        <div class="toolbar">
+          <label class="search">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
+            <input type="search" id="query" placeholder="Filter by path or type" aria-label="Filter by path or type" />
+          </label>
+          <div class="select-unused">
+            <button class="btn ghost" id="select-unused" type="button">Select unused for</button>
+            <select id="unused-days" aria-label="Days unused">
+              <option value="7">7 days</option>
+              <option value="30" selected>30 days</option>
+              <option value="90">90 days</option>
+              <option value="0">any age</option>
+            </select>
+          </div>
+          <button class="btn plain" id="select-none" type="button" title="Clear the selection in this list">Clear</button>
+        </div>
+
+        <div class="table-wrap" id="table-wrap">
+          <table class="items">
+            <thead>
+              <tr>
+                <th class="col-check"><input type="checkbox" id="check-all" aria-label="Select all shown" /></th>
+                <th class="col-size" data-sort="frees" title="Space that deleting the folder gives back"><button type="button">Size</button></th>
+                <th class="col-folder" data-sort="name"><button type="button" id="col-name">Folder</button></th>
+                <th class="col-eco" data-sort="ecosystem"><button type="button">Type</button></th>
+                <th class="col-age" id="col-used" data-sort="lastUsed" title="The later of when the folder was last written and when its project was last changed"><button type="button">Last used</button></th>
+                <th class="col-safety">How it comes back</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="table-empty" id="table-empty" hidden></p>
+        </div>
+
+        <footer class="footer">
+          <div class="sel-summary"><strong id="sel-count">0</strong> selected<span id="sel-hidden"></span></div>
+          <div class="spacer"></div>
+          <button class="btn danger" id="clean" type="button" disabled>Delete selected</button>
+        </footer>
+      </div>
+    </main>
+
+    <aside class="detail" id="detail" aria-label="Details">
+      <button class="icon-btn detail-close" id="detail-close" type="button" aria-label="Close details" title="Close details">
+        <svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+      </button>
+      <div id="detail-body"></div>
+    </aside>
+  </div>
 
   <dialog class="modal" id="confirm">
     <form method="dialog">
@@ -199,7 +226,7 @@
   <dialog class="modal" id="schedule">
     <form method="dialog">
       <h2>Scheduled cleanup</h2>
-      <p class="modal-lead">DevSweep can scan and delete on its own, with the same rules and checks as this window. It deletes what "Select unused" would select, so folders marked "Check first", kept folders and anything a running program uses are never touched.</p>
+      <p class="modal-lead">DevSweep can scan and delete on its own, with the same rules and checks as this window. It deletes what "Select unused" would select, so folders marked "Check first", kept folders anything a running program uses and AI models are never touched.</p>
       <label class="check-row">
         <input type="checkbox" id="sched-on" />
         Clean up on a schedule

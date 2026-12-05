@@ -130,3 +130,44 @@ test("the delete status says what runs, what it freed and for how long", () => {
   );
   assert.equal(L.cleanStatus(p({ freed: null, seconds: 3 }), { action: "docker_images" }), "Docker is cleaning up · 3 s");
 });
+
+test("a model's last use says what is known", () => {
+  const model = (over) => item({ group: "model", lastWrite: daysAgo(90), lastUsed: daysAgo(90), ...over });
+  const read = model({ lastUse: "read", lastUsed: daysAgo(3) });
+  const never = model({ lastUse: "never_read" });
+  const unknown = model({ lastUse: "untracked" });
+  assert.equal(L.ageText(read, NOW), "3 days ago");
+  assert.equal(L.ageText(never, NOW), "Not since download");
+  assert.equal(L.ageText(unknown, NOW), "Not tracked");
+  assert.equal(L.picksUnused(read, 30, "model", NOW), false);
+  assert.equal(L.picksUnused(never, 30, "model", NOW), true);
+  assert.equal(L.picksUnused(unknown, 30, "model", NOW), false, "unknown is not unused");
+  assert.equal(L.noun([read, never]), "2 models");
+  assert.equal(L.noun([read, item()]), "2 items");
+});
+
+test("a project row is named after its project, other rows after their label", () => {
+  assert.equal(L.rowName(item({ label: "node_modules", project: "D:\\work\\storefront" })), "storefront node_modules");
+  assert.equal(L.rowName(item({ label: "target", project: "/home/me/api/" })), "api target");
+  assert.equal(L.rowName(item({ label: "target", project: null })), "target");
+  assert.equal(L.rowName(item({ group: "cache", label: "npm cache", project: null })), "npm cache");
+});
+
+test("the selection counts towards the drive each folder is on", () => {
+  const rows = [
+    item({ path: "D:\\work\\api\\target", frees: 5 }),
+    item({ path: "d:\\work\\web\\.next", frees: 2 }),
+    item({ path: "C:\\Users\\me\\.cargo\\registry", frees: 3 }),
+    item({ path: "docker builder prune", action: "docker_build_cache", frees: 100 }),
+  ];
+  assert.deepEqual(L.driveGains(rows, ["C:\\", "D:\\", "E:\\"]), { "C:\\": 3, "D:\\": 7, "E:\\": 0 });
+});
+
+test("a folder under nested mounts counts for the innermost one only", () => {
+  const rows = [
+    item({ path: "/home/me/api/target", frees: 5 }),
+    item({ path: "/homework/target", frees: 1 }),
+    item({ path: "/Home/me/target", frees: 2 }),
+  ];
+  assert.deepEqual(L.driveGains(rows, ["/", "/home"], false), { "/": 3, "/home": 5 });
+});

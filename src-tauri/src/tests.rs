@@ -401,6 +401,132 @@ fn model_folders_follow_each_tools_variables() {
     assert_eq!(d.torch_hub, home.join(".cache").join("torch").join("hub"));
 }
 
+fn model_fixture(name: &str) -> (PathBuf, rules::ModelDirs) {
+    let t = fixture(name);
+    let dirs = rules::ModelDirs {
+        hugging_face: t.join("hub"),
+        ollama: t.join("ollama"),
+        lm_studio: [t.join("lms"), t.join("lms-old")],
+        torch_hub: t.join("torch"),
+    };
+    (t, dirs)
+}
+
+fn blob_path(root: &Path, c: char) -> PathBuf {
+    root.join("blobs").join(format!("sha256-{}", c.to_string().repeat(64)))
+}
+
+/// A manifest at `path` below the Ollama folder that needs `blobs`, named by one hex digit.
+fn manifest(root: &Path, path: &str, blobs: &str) {
+    let layers: Vec<String> = blobs.chars().map(|c| format!(r#"{{"digest":"sha256:{}"}}"#, c.to_string().repeat(64))).collect();
+    let p = root.join(path);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, format!(r#"{{"schemaVersion":2,"layers":[{}]}}"#, layers.join(","))).unwrap();
+}
+
+#[test]
+fn lists_and_deletes_single_models() {
+    let (t, dirs) = model_fixture("models");
+    file(&t.join("hub/models--org--bert/blobs/abc"), 1000);
+    file(&t.join("hub/models--org--half.1731900000.devsweep-trash/blobs/abc"), 10);
+    file(&t.join("hub/datasets--org--squad/blobs/abc"), 500);
+    file(&t.join("hub/.locks/models--org--bert/x"), 1);
+    file(&t.join("hub/my-notes/a.txt"), 1);
+    file(&t.join("lms/pub/qwen-GGUF/q4.gguf"), 700);
+    file(&t.join("torch/checkpoints/resnet50.pth"), 300);
+    file(&t.join("torch/checkpoints/vgg.pth"), 300);
+    file(&t.join("torch/ultralytics_yolov5_master/hubconf.py"), 20);
+
+    let items = crate::models::scan(&dirs, &AtomicBool::new(false));
+    let mut names: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["org/bert", "org/half (partly deleted)", "org/squad (dataset)", "pub/qwen-GGUF", "resnet50.pth", "ultralytics_yolov5_master", "vgg.pth"]
+    );
+    let get = |n: &str| items.iter().find(|i| i.label == n).unwrap();
+    assert_eq!(get("pub/qwen-GGUF").safety, rules::Safety::Caution, "may be an import with no other copy");
+
+    crate::models::remove(get("org/bert"), &dirs).unwrap();
+    crate::models::remove(get("org/half (partly deleted)"), &dirs).unwrap();
+    crate::models::remove(get("resnet50.pth"), &dirs).unwrap();
+    assert!(!t.join("hub/models--org--bert").exists());
+    assert!(!t.join("torch/checkpoints/resnet50.pth").exists());
+    assert!(t.join("torch/checkpoints/vgg.pth").exists());
+    assert!(t.join("hub/datasets--org--squad/blobs/abc").exists());
+
+    let mut outside = get("org/squad (dataset)").clone();
+    outside.path = t.join("hub/my-notes").display().to_string();
+    assert!(crate::models::remove(&outside, &dirs).is_err(), "only a model can be deleted as one");
+    assert!(t.join("hub/my-notes/a.txt").exists());
+    fs::remove_dir_all(&t).unwrap();
+}
+
+#[test]
+fn deleting_an_ollama_model_keeps_the_files_others_need() {
+    let (t, dirs) = model_fixture("ollama");
+    let root = &dirs.ollama;
+    // a: weights shared by two models. b and c: each model's own. d: weights of a third,
+    // reached through a list of manifests (e).
+    for (c, n) in [('a', 5000), ('b', 100), ('c', 200), ('d', 3000)] {
+        file(&blob_path(root, c), n);
+    }
+    manifest(root, "manifests/registry.ollama.ai/library/llama3.2/3b", "ab");
+    manifest(root, "manifests-v2/ollama.com/library/llama3.2/3b", "ab");
+    manifest(root, "manifests/registry.ollama.ai/me/mine/latest", "ac");
+    manifest(root, &format!("blobs/sha256-{}", "e".repeat(64)), "ad");
+    manifest(root, "manifests-v2/hf.co/org/list/latest", "e");
+
+    let list = || crate::models::ollama_items(root);
+    let find = |n: &str| list().into_iter().find(|i| i.label == n).unwrap();
+    let names: Vec<String> = list().into_iter().map(|i| i.label).collect();
+    assert_eq!(names, ["hf.co/org/list:latest", "llama3.2:3b", "me/mine:latest"], "one row for both manifests of a model");
+    let llama = find("llama3.2:3b");
+    assert!(llama.bytes >= 5100 && llama.frees < 5000, "shared weights are not freed: {} of {}", llama.frees, llama.bytes);
+    assert!(llama.restore.starts_with("ollama pull llama3.2:3b"));
+
+    // A manifest that cannot be read may need any blob, so nothing is deleted.
+    let broken = root.join("manifests/registry.ollama.ai/library/broken/latest");
+    file(&broken, 5);
+    assert!(crate::models::remove(&llama, &dirs).is_err());
+    assert!(Path::new(&llama.path).exists() && blob_path(root, 'b').exists());
+    fs::remove_file(&broken).unwrap();
+
+    crate::models::remove(&llama, &dirs).unwrap();
+    assert!(!blob_path(root, 'b').exists(), "its own file is gone");
+    assert!(blob_path(root, 'a').exists() && blob_path(root, 'c').exists() && blob_path(root, 'd').exists());
+    assert_eq!(list().len(), 2, "both of its manifests are gone");
+
+    crate::models::remove(&find("me/mine:latest"), &dirs).unwrap();
+    assert!(blob_path(root, 'a').exists(), "still needed through the manifest list");
+    crate::models::remove(&find("hf.co/org/list:latest"), &dirs).unwrap();
+    assert_eq!(fs::read_dir(root.join("blobs")).unwrap().count(), 0, "the last model takes the shared files");
+    fs::remove_dir_all(&t).unwrap();
+}
+
+#[test]
+fn a_models_last_use_is_when_its_files_were_read() {
+    use crate::scan::LastUse;
+    let day = 86400;
+    let use_of = crate::models::last_use;
+    assert_eq!(use_of(&[(50 * day, 10 * day), (10 * day, 10 * day)], true), (50 * day, LastUse::Read));
+    assert_eq!(use_of(&[(10 * day + 600, 10 * day)], true), (10 * day, LastUse::NeverRead), "checking the download is not a use");
+    assert_eq!(use_of(&[(50 * day, 10 * day)], false), (10 * day, LastUse::Untracked));
+
+    // A model whose use is unknown is never old enough, whatever its download date.
+    let (t, dirs) = model_fixture("model-age");
+    file(&t.join("hub/models--org--bert/blobs/abc"), 1000);
+    let mut item = crate::models::scan(&dirs, &AtomicBool::new(false)).remove(0);
+    item.last_used = day;
+    let parse = |args: &[&str]| crate::cli::parse("clean", &args.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap().unwrap();
+    item.last_use = LastUse::Untracked;
+    assert!(!crate::cli::picks(&item, &parse(&["--models"]), 400 * day));
+    item.last_use = LastUse::NeverRead;
+    assert!(crate::cli::picks(&item, &parse(&["--models"]), 400 * day));
+    assert!(!crate::cli::picks(&item, &parse(&["--caches"]), 400 * day), "--caches leaves models alone");
+    fs::remove_dir_all(&t).unwrap();
+}
+
 #[test]
 fn age_follows_the_project_not_only_the_build_folder() {
     let t = fixture("activity");
@@ -497,7 +623,7 @@ fn kept_folders_are_marked_and_never_deleted() {
     *shared.keep.lock().unwrap() = vec![t.join("a").display().to_string()];
 
     let noop: crate::Emit<crate::ScanProgress> = std::sync::Arc::new(|_| {});
-    let result = crate::run_scan(noop, &shared, vec![t.display().to_string()], false);
+    let result = crate::run_scan(noop, &shared, vec![t.display().to_string()], false, false);
     let kept: Vec<String> = result.items.iter().filter(|i| i.kept).map(|i| i.path.clone()).collect();
     assert_eq!(kept, vec![t.join("a").join("node_modules").display().to_string()]);
 

@@ -231,6 +231,7 @@ mod imp {
             last_write: mtime,
             project_active: 0,
             last_used: mtime,
+            last_use: Default::default(),
             safety: Safety::Caution,
             restore: "Nothing to restore. Compacting keeps every file and gives back the empty space".to_string(),
             note: Some(note),
