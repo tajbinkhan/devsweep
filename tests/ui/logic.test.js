@@ -145,3 +145,29 @@ test("a model's last use says what is known", () => {
   assert.equal(L.noun([read, never]), "2 models");
   assert.equal(L.noun([read, item()]), "2 items");
 });
+
+test("a project row is named after its project, other rows after their label", () => {
+  assert.equal(L.rowName(item({ label: "node_modules", project: "D:\\work\\storefront" })), "storefront node_modules");
+  assert.equal(L.rowName(item({ label: "target", project: "/home/me/api/" })), "api target");
+  assert.equal(L.rowName(item({ label: "target", project: null })), "target");
+  assert.equal(L.rowName(item({ group: "cache", label: "npm cache", project: null })), "npm cache");
+});
+
+test("the selection counts towards the drive each folder is on", () => {
+  const rows = [
+    item({ path: "D:\\work\\api\\target", frees: 5 }),
+    item({ path: "d:\\work\\web\\.next", frees: 2 }),
+    item({ path: "C:\\Users\\me\\.cargo\\registry", frees: 3 }),
+    item({ path: "docker builder prune", action: "docker_build_cache", frees: 100 }),
+  ];
+  assert.deepEqual(L.driveGains(rows, ["C:\\", "D:\\", "E:\\"]), { "C:\\": 3, "D:\\": 7, "E:\\": 0 });
+});
+
+test("a folder under nested mounts counts for the innermost one only", () => {
+  const rows = [
+    item({ path: "/home/me/api/target", frees: 5 }),
+    item({ path: "/homework/target", frees: 1 }),
+    item({ path: "/Home/me/target", frees: 2 }),
+  ];
+  assert.deepEqual(L.driveGains(rows, ["/", "/home"], false), { "/": 3, "/home": 5 });
+});

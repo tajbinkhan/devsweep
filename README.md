@@ -12,7 +12,7 @@ DevSweep is a desktop app for Windows, Linux and, as an experiment, macOS. It fi
   &nbsp;·&nbsp; <a href="https://www.supportkori.com/tajbinkhanevan">Support me on SupportKori</a>
 </p>
 
-![DevSweep after a scan: project folders sorted by size, each with its type, age and the command that brings it back](assets/screenshot.png)
+![DevSweep after a scan: project folders sorted by size, the details of one of them, and the free space each drive would have after deleting the selection](assets/screenshot.png)
 
 ## Contents
 
@@ -141,7 +141,7 @@ When DevSweep starts, and once a day while it stays open, it downloads `latest.j
 
 Every update is signed in the release workflow, and DevSweep checks the signature, and the version inside it, against the public key built into the app before installing anything. A download that was changed, or an old release passed off as a new one, is refused. Nothing installs without a click, and DevSweep refuses to update during a scan or a delete.
 
-The check is the only network request DevSweep makes. GitHub sees your IP address and DevSweep sends nothing else. To turn it off, click the version number next to the DevSweep name and clear **Check for updates when DevSweep starts and once a day**. **Check now** in the same dialog checks once.
+The check is the only network request DevSweep makes. GitHub sees your IP address and DevSweep sends nothing else. To turn it off, open the **…** menu next to the DevSweep name, click **About and updates** and clear **Check for updates when DevSweep starts and once a day**. **Check now** in the same dialog checks once.
 
 ## Usage
 
@@ -150,7 +150,7 @@ The check is the only network request DevSweep makes. GitHub sees your IP addres
 </p>
 
 1. **Scan.** Pick drives or folders. DevSweep walks them in parallel and lists every folder that a build tool or package manager owns, with its size, its age and the command that brings it back.
-2. **Review.** Results are sorted by size. Folders unused for 30 days are selected for you; change that to 7, 90 days or anything else. "Last used" is the later of when the folder was last written and when its project was last changed (its files a few levels down, and git's index), so a project you edit every day keeps its `node_modules` even if you installed it months ago. Folders a running program is using are locked, Python virtual environments and PHP `vendor` folders are marked "Check first" and never selected automatically, and the bookmark button on a row keeps that project out for good. Shift-click selects a range.
+2. **Review.** Results are sorted by size. Folders unused for 30 days are selected for you; change that to 7, 90 days or anything else. "Last used" is the later of when the folder was last written and when its project was last changed (its files a few levels down, and git's index), so a project you edit every day keeps its `node_modules` even if you installed it months ago. Folders a running program is using are locked, Python virtual environments and PHP `vendor` folders are marked "Check first" and never selected automatically, and **Keep project** keeps a project out for good. Click a row to see its full path, what brings it back and any warning. The bars under **Drives** show the free space each drive would have after deleting what is selected. Shift-click selects a range, the arrow keys move through the list and Space ticks a row.
 3. **Delete.** DevSweep checks every folder again, deletes it, and reports how much free space you actually got back.
 
 The last scan is saved and shown again the next time you open DevSweep, so you can come back to a list without scanning again. Everything is still checked again before it is deleted.
@@ -168,7 +168,7 @@ Files are deleted permanently. They don't go to the Recycle Bin or the Trash, be
 
 ## Scheduled cleanup
 
-Click **Schedule** next to **Scan** to have DevSweep clean up on its own every day, every Sunday or on the 1st of each month, at noon. Pick how many days a folder must go unused (7, 30, 90 or 180) and whether global caches count too. The schedule scans the folders under **Where to look** at the moment you save it.
+Click **Schedule** above **Scan** to have DevSweep clean up on its own every day, every Sunday or on the 1st of each month, at noon. Pick how many days a folder must go unused (7, 30, 90 or 180) and whether global caches count too. The schedule scans the folders under **Where to look** at the moment you save it.
 
 A scheduled cleanup deletes what **Select unused** would select, and checks everything again first, as the window does:
 
