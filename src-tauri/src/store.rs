@@ -10,7 +10,7 @@
 //!
 //! All are conveniences. A missing or unreadable file is treated as empty.
 
-use crate::scan::Item;
+use crate::scan::{Group, Item};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -124,7 +124,12 @@ pub fn save_scan(roots: &[String], items: &[Item]) -> Result<(), String> {
 /// only shown from a fresh scan.
 pub fn load_scan() -> Option<SavedScan> {
     let mut saved: SavedScan = read("last-scan.json")?;
-    saved.items.retain(|i| Path::new(&i.path).is_dir() && !i.action.is_docker());
+    saved.items.retain(|i| {
+        let path = Path::new(&i.path);
+        // Up to 0.6.1 each tool's models were one row under the caches.
+        let old_models = i.group == Group::Cache && i.ecosystem == "Machine learning";
+        (path.is_dir() || i.group == Group::Model && path.is_file()) && !i.action.is_docker() && !old_models
+    });
     Some(saved)
 }
 

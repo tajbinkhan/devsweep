@@ -204,6 +204,8 @@ code { font: 12.5px var(--mono); background: var(--surface-2); padding: 1px 5px;
   background: var(--bg);
   flex-wrap: wrap;
 }
+/* Three tabs with their counts fill a row, so the tools start on the next one. */
+.toolbar .spacer { flex: 0 0 100%; }
 .tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: 9px; }
 .tab {
   border: 0;

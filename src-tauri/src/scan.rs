@@ -14,6 +14,8 @@ use std::time::UNIX_EPOCH;
 pub enum Group {
     Project,
     Cache,
+    /// One downloaded AI model. See `models`.
+    Model,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -21,6 +23,10 @@ pub enum Group {
 pub enum Action {
     RemoveDir,
     RemoveContents,
+    /// Delete a single file.
+    RemoveFile,
+    /// Delete an Ollama model's manifest (`path`) and the blobs no other model needs.
+    OllamaModel,
     PnpmPrune,
     DockerBuildCache,
     DockerImages,
@@ -35,6 +41,22 @@ impl Action {
     pub fn is_docker(self) -> bool {
         matches!(self, Action::DockerBuildCache | Action::DockerImages | Action::DockerContainers | Action::DockerVolumes)
     }
+}
+
+/// What `Item::last_used` is based on.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LastUse {
+    /// When files were last written.
+    #[default]
+    Written,
+    /// When the model's files were last read.
+    Read,
+    /// The download: the model's files were not read since.
+    NeverRead,
+    /// The download, because this system does not record reads. Says nothing about use, so
+    /// the model never counts as unused.
+    Untracked,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -61,6 +83,8 @@ pub struct Item {
     pub project_active: i64,
     /// The later of `last_write` and `project_active`. "Unused for N days" goes by this.
     pub last_used: i64,
+    #[serde(default)]
+    pub last_use: LastUse,
     pub safety: Safety,
     pub restore: String,
     pub note: Option<String>,
@@ -107,7 +131,7 @@ fn key(p: &Path) -> String {
 }
 
 /// True for symlinks and Windows junctions. The walker never follows them.
-fn is_link(entry: &fs::DirEntry) -> bool {
+pub fn is_link(entry: &fs::DirEntry) -> bool {
     let Ok(ft) = entry.file_type() else { return true };
     ft.is_symlink() || is_reparse_point(entry)
 }
@@ -373,6 +397,7 @@ pub fn scan_projects(roots: &[PathBuf], cancel: &AtomicBool, progress: &Progress
                 last_write: s.newest,
                 project_active,
                 last_used: s.newest.max(project_active),
+                last_use: LastUse::Written,
                 safety: rule.safety,
                 restore: rule.restore.to_string(),
                 note: rule.note.map(str::to_string),
@@ -409,6 +434,7 @@ pub fn scan_caches(roots: &[PathBuf], cancel: &AtomicBool) -> Vec<Item> {
                 last_write: s.newest,
                 project_active: 0,
                 last_used: s.newest,
+                last_use: LastUse::Written,
                 safety: c.safety,
                 restore: c.restore.to_string(),
                 note: c.note.map(str::to_string),

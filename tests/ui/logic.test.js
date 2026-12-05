@@ -130,3 +130,18 @@ test("the delete status says what runs, what it freed and for how long", () => {
   );
   assert.equal(L.cleanStatus(p({ freed: null, seconds: 3 }), { action: "docker_images" }), "Docker is cleaning up · 3 s");
 });
+
+test("a model's last use says what is known", () => {
+  const model = (over) => item({ group: "model", lastWrite: daysAgo(90), lastUsed: daysAgo(90), ...over });
+  const read = model({ lastUse: "read", lastUsed: daysAgo(3) });
+  const never = model({ lastUse: "never_read" });
+  const unknown = model({ lastUse: "untracked" });
+  assert.equal(L.ageText(read, NOW), "3 days ago");
+  assert.equal(L.ageText(never, NOW), "Not since download");
+  assert.equal(L.ageText(unknown, NOW), "Not tracked");
+  assert.equal(L.picksUnused(read, 30, "model", NOW), false);
+  assert.equal(L.picksUnused(never, 30, "model", NOW), true);
+  assert.equal(L.picksUnused(unknown, 30, "model", NOW), false, "unknown is not unused");
+  assert.equal(L.noun([read, never]), "2 models");
+  assert.equal(L.noun([read, item()]), "2 items");
+});

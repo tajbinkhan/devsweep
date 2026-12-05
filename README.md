@@ -48,7 +48,8 @@ Deleting these by hand means finding them first and knowing which ones are safe.
 
 - **Finds build output across every project at once.** 54 folder types from Node.js, Rust, Java, Scala, .NET, Flutter, iOS, Android, CMake, Python, PHP, Elixir, Erlang, OCaml, Swift, Zig, Haskell, Terraform, Unity, Unreal and Godot.
 - **Only offers folders a project owns.** Each match needs its project file next to it, and ambiguous names like `build` or `target` also need a file the build tool writes inside.
-- **Cleans global package caches.** npm, Yarn, Bun, pnpm, Deno, Cargo, pip, uv, Poetry, Composer, Gradle, Maven, NuGet, Go, Dart, Cabal, Electron, Playwright, Cypress and more, the Android SDK's emulators and system images, Xcode's DerivedData, JetBrains and VS Code caches, plus downloaded AI models from Hugging Face, Ollama, LM Studio and PyTorch hub.
+- **Cleans global package caches.** npm, Yarn, Bun, pnpm, Deno, Cargo, pip, uv, Poetry, Composer, Gradle, Maven, NuGet, Go, Dart, Cabal, Electron, Playwright, Cypress and more, the Android SDK's emulators and system images, Xcode's DerivedData, and JetBrains and VS Code caches.
+- **Lists AI models one by one.** Every model Hugging Face, Ollama, LM Studio and PyTorch hub downloaded, with its size and when it was last used, in a tab of its own. See [AI models](#ai-models).
 - **Cleans up after Docker.** The build cache, images no container uses, stopped containers and unused volumes, measured and removed by Docker itself.
 - **Shrinks WSL disks on Windows.** A WSL distribution's `ext4.vhdx`, and Docker Desktop's data disk, grow as Linux writes files and never shrink on their own. DevSweep estimates the empty part and compacts the file to give it back to the drive.
 - **Knows which projects you still use.** "Unused for 30 days" goes by when you last worked on the project, not when its `node_modules` was installed.
@@ -171,7 +172,8 @@ Click **Schedule** next to **Scan** to have DevSweep clean up on its own every d
 
 A scheduled cleanup deletes what **Select unused** would select, and checks everything again first, as the window does:
 
-- Folders marked "Check first" are never deleted: Python virtual environments, PHP `vendor`, WSL disks, LM Studio models and Android emulators.
+- Folders marked "Check first" are never deleted: Python virtual environments, PHP `vendor`, WSL disks and Android emulators.
+- AI models are never deleted, also when global caches are included.
 - Kept folders, and anything a running program or dev tool uses, are skipped.
 - Docker rows are never old enough to be picked.
 
@@ -199,7 +201,7 @@ devsweep scan ~/code
 devsweep clean ~/code --older-than 60 --caches --dry-run
 ```
 
-`scan` lists what DevSweep found, with a `*` next to what `clean` would delete. `clean` deletes folders unused for `--older-than` days (30 by default) and asks first; add `--yes` to skip the question in a script or a cron job. `--json` prints the result as JSON, `--include-caution` also takes folders marked "Check first", `--caches` adds the global caches, Docker and WSL disks, and with no folder it scans your home folder and every drive except the system one. `devsweep scheduled` runs the [scheduled cleanup](#scheduled-cleanup) with the settings saved in the window. `devsweep --help` lists everything. On Linux the `.deb` and `.rpm` put `devsweep` on your `PATH`.
+`scan` lists what DevSweep found, with a `*` next to what `clean` would delete. `clean` deletes folders unused for `--older-than` days (30 by default) and asks first; add `--yes` to skip the question in a script or a cron job. `--json` prints the result as JSON, `--include-caution` also takes folders marked "Check first", `--caches` adds the global caches, Docker and WSL disks, `--models` adds [AI models](#ai-models), and with no folder it scans your home folder and every drive except the system one. `devsweep scheduled` runs the [scheduled cleanup](#scheduled-cleanup) with the settings saved in the window. `devsweep --help` lists everything. On Linux the `.deb` and `.rpm` put `devsweep` on your `PATH`.
 
 ## What it removes
 
@@ -254,16 +256,24 @@ The full list is in [`src-tauri/src/rules.rs`](src-tauri/src/rules.rs).
 
 The SDK is looked for where Android Studio installs it: `%LOCALAPPDATA%\Android\Sdk` on Windows, `~/Android/Sdk` on Linux and `~/Library/Android/sdk` on macOS. For JetBrains, Local History and logs stay, and the Toolbox folder, where Toolbox installs the IDEs on Windows, is never touched.
 
-**AI models.** These sit in the same Global caches list, under "Machine learning". Each row removes every model in that folder:
+<a id="ai-models"></a>**AI models.** These have their own tab, with one row per model:
 
-| Row | Folder | Moved by | Marked | Locked while |
-|---|---|---|---|---|
-| Hugging Face models | `~/.cache/huggingface/hub` | `HF_HUB_CACHE`, `HF_HOME` | Needs reinstall | |
-| Ollama models | `~/.ollama/models` | `OLLAMA_MODELS` | Needs reinstall: `ollama pull` | Ollama runs |
-| LM Studio models | `~/.lmstudio/models`, or `~/.cache/lm-studio/models` before 0.3 | | Check first: imported models have no other copy | LM Studio or `lms` runs |
-| PyTorch hub models | `~/.cache/torch/hub` | `TORCH_HOME`, `XDG_CACHE_HOME` | Needs reinstall | |
+| Tool | Looked for in | Moved by | One row is | Marked | Locked while |
+|---|---|---|---|---|---|
+| Hugging Face | `~/.cache/huggingface/hub` | `HF_HUB_CACHE`, `HF_HOME` | a model, dataset or space | Needs reinstall | |
+| Ollama | `~/.ollama/models` | `OLLAMA_MODELS` | a model and tag, such as `llama3.2:3b` | Needs reinstall: `ollama pull`, unless you made it yourself | Ollama runs |
+| LM Studio | `~/.lmstudio/models`, or `~/.cache/lm-studio/models` before 0.3 | | a model folder, with every quantization in it | Check first: imported models may have no other copy | LM Studio or `lms` runs |
+| PyTorch hub | `~/.cache/torch/hub` | `TORCH_HOME`, `XDG_CACHE_HOME` | a checkpoint file or a downloaded repository | Needs reinstall | |
 
 `~` is your user folder on Windows too. A variable that is empty or holds a relative path is ignored. A models folder you moved in LM Studio's own settings is not found.
+
+Ollama models can share files. Deleting one keeps every file another model needs, so the size shows what that model frees on its own. If DevSweep cannot read one of Ollama's manifests, it deletes no Ollama model. A model you made with `ollama create` cannot be pulled again.
+
+"Last used" is when the model's files were last read, which the file system records:
+
+- **A date** means the files were read then. A backup or virus scan that reads them counts too, so a model can look more recently used than it is. Ollama models that share weights share the date.
+- **Not since download** means nothing read the files later than an hour after they were written.
+- **Not tracked** means the system does not record reads: macOS, a Linux drive mounted with `noatime`, or Windows with last access updates turned off (`fsutil behavior query disablelastaccess` shows it). "Select unused" never ticks these models.
 
 **Docker.** When Docker is running, DevSweep asks it with `docker system df` what it can free, and lists each kind under Global caches with the command that cleans it:
 

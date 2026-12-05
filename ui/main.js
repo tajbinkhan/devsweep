@@ -4,7 +4,7 @@ const dialog = window.__TAURI__.dialog;
 const opener = window.__TAURI__.opener;
 
 const $ = (id) => document.getElementById(id);
-const { fmtBytes, fmtAge, ageDays, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus } = window.DevSweepLogic;
+const { fmtBytes, fmtAge, ageDays, ageText, ageTitle, isUntracked, selectable, picksUnused, rangeIds, maxOf, isDocker, isDisk, noun, fellShort, downloadLabel, showsUpdate, dueForCheck, runSummary, scheduleLabel, cleanFill, cleanStatus } = window.DevSweepLogic;
 
 const state = {
   roots: [],
@@ -41,7 +41,7 @@ const sep = () => (isWindows() ? "\\" : "/");
 
 function applyPlatformText() {
   if (isWindows()) return;
-  $("include-caches-text").textContent = "Include global caches and Docker";
+  $("include-caches-text").textContent = "Include global caches, AI models and Docker";
   $("rule-skip").innerHTML =
     state.platform === "macos"
       ? "System folders such as <code>/System</code> and <code>/Library</code>, <code>/Applications</code>, " +
@@ -168,6 +168,9 @@ listen("scan-progress", ({ payload: p }) => {
   } else if (p.phase === "caches") {
     fill.classList.add("indeterminate");
     $("progress-label").textContent = "Measuring package caches";
+  } else if (p.phase === "models") {
+    fill.classList.add("indeterminate");
+    $("progress-label").textContent = "Looking at AI models";
   } else if (p.phase === "docker") {
     fill.classList.add("indeterminate");
     $("progress-label").textContent = "Asking Docker what it can free";
@@ -387,7 +390,9 @@ function visibleItems() {
       it.group === state.tab &&
       (!q || it.path.toLowerCase().includes(q) || it.label.toLowerCase().includes(q) || it.ecosystem.toLowerCase().includes(q))
   );
-  const { key, dir } = state.sort;
+  const { dir } = state.sort;
+  // The second column leads with the model's name there, not with a folder.
+  const key = state.sort.key === "path" && state.tab === "model" ? "label" : state.sort.key;
   const m = dir === "asc" ? 1 : -1;
   list.sort((a, b) => {
     const x = a[key], y = b[key];
@@ -448,7 +453,7 @@ $("export").addEventListener("click", async () => {
   if (!path) return;
   try {
     const n = await invoke("export", { path });
-    showNotice(`Saved ${n} folder${n === 1 ? "" : "s"} to ${path}.`);
+    showNotice(`Saved ${n} row${n === 1 ? "" : "s"} to ${path}.`);
   } catch (err) {
     showNotice(String(err));
   }
@@ -458,15 +463,6 @@ $("export").addEventListener("click", async () => {
 
 const REVEAL_ICON = `<svg viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/></svg>`;
 const KEEP_ICON = `<svg viewBox="0 0 16 16"><path d="M4 2.5h8v11l-4-3-4 3z"/></svg>`;
-
-/** Tooltip for the age column: both dates that go into "last used". */
-function ageTitle(it) {
-  if (isDocker(it)) return "Docker does not record when an image or cache entry was last used";
-  const parts = [];
-  if (it.projectActive) parts.push(`Project last changed ${fmtAge(it.projectActive)}`);
-  parts.push(`Folder last written ${fmtAge(it.lastWrite)}`);
-  return parts.join(". ");
-}
 
 function render() {
   const rows = visibleItems();
@@ -493,6 +489,8 @@ function render() {
         ? `The disk file takes ${fmtBytes(it.bytes)}. Compacting it should give back about ${fmtBytes(it.frees)}, the part the Linux files inside do not use.`
         : isDocker(it)
         ? "What docker system df says a prune can free"
+        : shared && it.action === "ollama_model"
+        ? `The model takes ${fmtBytes(it.bytes)}, but deleting it alone frees ${fmtBytes(it.frees)}. Other Ollama models use the rest of its files, which are deleted with the last of them.`
         : shared
         ? `The files add up to ${fmtBytes(it.bytes)}, but deleting the folder frees ${fmtBytes(it.frees)}. Some files are hard links: counted once per link, or shared with files outside this folder that stay on disk.`
         : `${it.files.toLocaleString()} files`;
@@ -504,7 +502,7 @@ function render() {
         <td title="${esc(sizeTitle)}"><div class="size">${fmtBytes(it.frees)}${shared ? `<span class="size-of">of ${fmtBytes(it.bytes)}</span>` : ""}</div><div class="size-bar"><div style="width:${((it.frees / max) * 100).toFixed(1)}%"></div></div></td>
         <td><div class="folder-name">${name}</div><div class="folder-path" title="${esc(it.path)}">${esc(it.path)}</div></td>
         <td class="eco">${esc(it.ecosystem)}</td>
-        <td class="age ${days < 7 && !isDocker(it) ? "recent" : ""}" title="${esc(ageTitle(it))}">${isDocker(it) ? "Not tracked" : fmtAge(it.lastUsed)}</td>
+        <td class="age ${days < 7 && !isDocker(it) && !isUntracked(it) && it.lastUse !== "never_read" ? "recent" : ""}" title="${esc(ageTitle(it))}">${ageText(it)}</td>
         <td>${badge}<span class="restore" title="${esc(it.restore)}">${esc(it.restore)}</span></td>
         <td><div class="row-actions">
           <button class="icon-btn ${kept ? "on" : ""}" type="button" data-keep="${esc(keepPath(it))}" aria-pressed="${kept}"
@@ -515,8 +513,14 @@ function render() {
     })
     .join("");
   $("table-empty").hidden = rows.length > 0;
+  const models = state.tab === "model";
+  $("table-empty").textContent = models ? "No AI models found." : "No folders match.";
+  $("col-name").textContent = models ? "Model" : "Folder";
+  $("col-used").title = models
+    ? "When the model's files were last read, where the system records that"
+    : "The later of when the folder was last written and when its project was last changed";
 
-  for (const g of ["project", "cache"]) {
+  for (const g of ["project", "cache", "model"]) {
     const list = state.items.filter((i) => i.group === g);
     $(`count-${g}`).textContent = list.length ? `${list.length} · ${fmtBytes(list.reduce((a, b) => a + b.frees, 0))}` : "0";
   }
@@ -639,6 +643,9 @@ function showReport(report, error) {
   const removed = new Set(ok.map((o) => o.id));
   state.items = state.items.filter((i) => !removed.has(i.id));
   for (const id of removed) state.selected.delete(id);
+  // Ollama models that shared files with a deleted one now free more.
+  const changed = new Map(report.changed.map((i) => [i.id, i]));
+  for (const it of state.items) if (changed.has(it.id)) it.frees = changed.get(it.id).frees;
 
   $("report-title").textContent = failed.length ? "Finished with some problems" : "Done";
   const measured = Math.max(0, report.measuredBytes);

@@ -41,7 +41,7 @@
       <label class="switch">
         <input type="checkbox" id="include-caches" checked />
         <span class="track" aria-hidden="true"></span>
-        <span id="include-caches-text">Include global caches, Docker and WSL</span>
+        <span id="include-caches-text">Include global caches, AI models, Docker and WSL</span>
       </label>
     </div>
     <div class="where-row">
@@ -86,6 +86,7 @@
         <div class="tabs" role="tablist">
           <button role="tab" class="tab" data-tab="project" aria-selected="true">Project folders <span class="count" id="count-project"></span></button>
           <button role="tab" class="tab" data-tab="cache" aria-selected="false">Global caches <span class="count" id="count-cache"></span></button>
+          <button role="tab" class="tab" data-tab="model" aria-selected="false">AI models <span class="count" id="count-model"></span></button>
         </div>
         <div class="spacer"></div>
         <label class="search">
@@ -111,9 +112,9 @@
           <tr>
             <th class="col-check"><input type="checkbox" id="check-all" aria-label="Select all shown" /></th>
             <th class="col-size sortable" data-sort="frees" title="Space that deleting the folder gives back">Size</th>
-            <th class="col-folder sortable" data-sort="path">Folder</th>
+            <th class="col-folder sortable" id="col-name" data-sort="path">Folder</th>
             <th class="col-eco sortable" data-sort="ecosystem">Type</th>
-            <th class="col-age sortable" data-sort="lastUsed" title="The later of when the folder was last written and when its project was last changed">Last used</th>
+            <th class="col-age sortable" id="col-used" data-sort="lastUsed" title="The later of when the folder was last written and when its project was last changed">Last used</th>
             <th class="col-safety">How it comes back</th>
             <th class="col-act"><span class="sr">Actions</span></th>
           </tr>
@@ -199,7 +200,7 @@
   <dialog class="modal" id="schedule">
     <form method="dialog">
       <h2>Scheduled cleanup</h2>
-      <p class="modal-lead">DevSweep can scan and delete on its own, with the same rules and checks as this window. It deletes what "Select unused" would select, so folders marked "Check first", kept folders and anything a running program uses are never touched.</p>
+      <p class="modal-lead">DevSweep can scan and delete on its own, with the same rules and checks as this window. It deletes what "Select unused" would select, so folders marked "Check first", kept folders anything a running program uses and AI models are never touched.</p>
       <label class="check-row">
         <input type="checkbox" id="sched-on" />
         Clean up on a schedule

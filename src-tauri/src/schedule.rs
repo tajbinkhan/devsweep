@@ -4,15 +4,15 @@
 //! Task Scheduler on Windows, a systemd user timer on Linux, a launchd agent on macOS. The
 //! task starts `devsweep scheduled`, which reads the saved schedule, scans, and deletes what
 //! "Select unused" would pick, with the same rules, keep list and checks as the window.
-//! Folders marked "Check first" are never deleted by a schedule, so WSL disks, Python
-//! environments and LM Studio models stay, and Docker rows are never old enough to be picked.
+//! Folders marked "Check first" are never deleted by a schedule, so WSL disks and Python
+//! environments stay, Docker rows are never old enough to be picked, and AI models are left
+//! out altogether.
 //!
 //! The task only holds the program's path. How often it runs is in the task; what it
 //! deletes is read from `schedule.json` each time, so a disabled schedule whose task could
 //! not be removed does nothing.
 
 use crate::cli::{self, Options};
-use crate::scan::Group;
 use crate::{Emit, ScanProgress, Shared, command, store};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -79,6 +79,7 @@ pub fn options(s: &Schedule) -> Options {
         clean: true,
         roots: if s.roots.is_empty() { crate::default_roots() } else { s.roots.clone() },
         caches: s.caches,
+        models: false,
         older_than: s.older_than.max(1),
         include_caution: false,
         dry_run: false,
@@ -100,12 +101,12 @@ pub fn run_scheduled() -> i32 {
     let Ok(_busy) = crate::claim(&shared) else { return 1 };
 
     let quiet: Emit<ScanProgress> = Arc::new(|_| {});
-    let result = crate::run_scan(quiet, &shared, o.roots.clone(), o.caches);
+    let result = crate::run_scan(quiet, &shared, o.roots.clone(), o.caches, o.models);
     let now = cli::now();
     let ids: Vec<String> = result
         .items
         .iter()
-        .filter(|i| (o.caches || i.group == Group::Project) && cli::picks(i, &o, now))
+        .filter(|i| cli::picks(i, &o, now))
         .map(|i| i.id.clone())
         .collect();
 
