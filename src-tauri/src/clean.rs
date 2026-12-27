@@ -353,6 +353,15 @@ pub fn pnpm_prune(store: &Path) -> Result<(), String> {
     if let Some(parent) = store.parent() {
         cmd.current_dir(parent);
     }
+    // Homebrew's pnpm is a script that looks up `node` on PATH. Homebrew keeps both in one
+    // folder, which is not on the PATH of a Mac app started from Finder.
+    #[cfg(target_os = "macos")]
+    if let Some(bin) = pnpm.parent() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain([bin.to_path_buf()])) {
+            cmd.env("PATH", path);
+        }
+    }
     let out = crate::command::output(cmd, std::time::Duration::from_secs(30 * 60))
         .map_err(|e| format!("Could not run pnpm: {e}"))?;
     if out.status.success() {
@@ -375,21 +384,22 @@ pub fn find_program(dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// pnpm's full path: the PATH folders first, then where pnpm's own installer, corepack and
-/// Volta put it. A Linux app started from the desktop menu does not get the PATH set up by
-/// the shell's startup files, so those places are worth checking too.
+/// pnpm's full path: the PATH folders first, then the folders it is usually installed in.
+/// A Linux app started from the desktop menu, or a Mac app started from Finder or the Dock,
+/// does not get the PATH set up by the shell's startup files.
 fn pnpm_program() -> Option<PathBuf> {
-    let home = dirs::home_dir().unwrap_or_default();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    dirs.extend(
-        [
-            std::env::var_os("PNPM_HOME").map(PathBuf::from),
-            dirs::data_local_dir().map(|d| d.join("pnpm")),
-            Some(home.join(".local").join("bin")),
-            Some(home.join(".volta").join("bin")),
-        ]
-        .into_iter()
-        .flatten(),
-    );
+    dirs.extend(std::env::var_os("PNPM_HOME").map(PathBuf::from));
+    dirs.extend(pnpm_dirs(&dirs::home_dir().unwrap_or_default()));
     find_program(&dirs, PNPM_NAMES)
+}
+
+/// Where pnpm's own installer, corepack, Volta and, on macOS, Homebrew put pnpm.
+pub fn pnpm_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![crate::rules::pnpm_home(home), home.join(".local").join("bin"), home.join(".volta").join("bin")];
+    if cfg!(target_os = "macos") {
+        // Homebrew on Apple silicon, then on Intel. npm from nodejs.org also uses the second.
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    dirs
 }

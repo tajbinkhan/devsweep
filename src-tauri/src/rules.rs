@@ -862,6 +862,16 @@ pub const NODE_TOOLS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
 /// other cache, so it does not lock them.
 pub const NPM_CACHE_TOOLS: &[&str] = &["npm", "npx", "pnpm", "yarn", "bun"];
 
+/// The folder pnpm's own installer uses, for the program and for its store: ~/Library/pnpm on
+/// macOS, `pnpm` in the local data folder elsewhere.
+pub fn pnpm_home(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("pnpm")
+    } else {
+        dirs::data_local_dir().unwrap_or_else(|| home.join("AppData").join("Local")).join("pnpm")
+    }
+}
+
 pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
     let home = dirs::home_dir().unwrap_or_default();
     // Windows keeps most caches in %LOCALAPPDATA%. Linux splits them between ~/.cache
@@ -876,7 +886,7 @@ pub fn cache_entries(scan_roots: &[PathBuf]) -> Vec<CacheEntry> {
     let env = |var: &str| std::env::var_os(var).map(PathBuf::from);
     // On macOS `cache` is ~/Library/Caches and `local` is ~/Library/Application Support. Most
     // tools follow that, but pnpm uses ~/Library/pnpm, and uv and NuGet use the Linux folders.
-    let pnpm_home = if mac { home.join("Library").join("pnpm") } else { local.join("pnpm") };
+    let pnpm_home = pnpm_home(&home);
     let nuget_local = if mac { home.join(".local").join("share") } else { local.clone() };
     let uv = if mac { dot_cache.join("uv") } else { pick(local.join("uv").join("cache"), cache.join("uv")) };
     let sccache = if mac {

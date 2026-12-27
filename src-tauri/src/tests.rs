@@ -1051,6 +1051,21 @@ fn programs_are_found_by_full_path_in_absolute_folders_only() {
     let _ = fs::remove_dir_all(&t);
 }
 
+/// A Mac app started from Finder has only the system folders on PATH, so pnpm must be found
+/// in the folder its installer uses, the same one the scan lists the store from.
+#[cfg(target_os = "macos")]
+#[test]
+fn pnpm_is_found_on_a_mac_without_the_shell_path() {
+    use crate::clean::{find_program, pnpm_dirs};
+    let home = fixture("pnpm-mac");
+    file(&home.join("Library/pnpm/pnpm"), 1);
+    let dirs = pnpm_dirs(&home);
+    assert_eq!(find_program(&dirs, &["pnpm"]), Some(home.join("Library/pnpm/pnpm")));
+    assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")), "Homebrew on Apple silicon");
+    assert!(dirs.contains(&PathBuf::from("/usr/local/bin")), "Homebrew on Intel");
+    let _ = fs::remove_dir_all(&home);
+}
+
 #[test]
 fn schedules_are_written_for_each_system_scheduler() {
     use crate::schedule::{Every, launchd_plist, systemd_units, windows_task_xml};
