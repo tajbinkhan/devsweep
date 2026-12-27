@@ -38,7 +38,31 @@ fn docker() -> Result<std::process::Command, String> {
     if crate::elevate::is_elevated() {
         return Err(ELEVATED.into());
     }
+    #[cfg(target_os = "macos")]
+    {
+        let mut dirs = crate::clean::path_dirs();
+        dirs.extend(mac_dirs(&dirs::home_dir().unwrap_or_default()));
+        if let Some(docker) = crate::clean::find_program(&dirs, &["docker"]) {
+            return Ok(command::new(&docker.to_string_lossy()));
+        }
+    }
     Ok(command::new("docker"))
+}
+
+/// Where the docker command is usually installed on a Mac. An app started from Finder or the
+/// Dock has only the system folders on PATH, and none of these are among them. Which engine
+/// it talks to does not depend on the copy found: every copy reads the same Docker context.
+#[cfg(target_os = "macos")]
+pub fn mac_dirs(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    vec![
+        "/usr/local/bin".into(),    // Docker Desktop, OrbStack, Homebrew on Intel
+        "/opt/homebrew/bin".into(), // Homebrew on Apple silicon, often with Colima
+        home.join(".docker/bin"),   // Docker Desktop installed for one user
+        home.join(".orbstack/bin"),
+        home.join(".rd/bin"), // Rancher Desktop
+        home.join(".kiri/bin"),
+        "/Applications/Docker.app/Contents/Resources/bin".into(),
+    ]
 }
 
 const INFO_FORMAT: &str = "{{.OSType}}\t{{.OperatingSystem}}\t{{.DockerRootDir}}";
