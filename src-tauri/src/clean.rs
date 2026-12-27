@@ -384,11 +384,16 @@ pub fn find_program(dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The folders on PATH, in order.
+pub fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
+}
+
 /// pnpm's full path: the PATH folders first, then the folders it is usually installed in.
 /// A Linux app started from the desktop menu, or a Mac app started from Finder or the Dock,
 /// does not get the PATH set up by the shell's startup files.
 fn pnpm_program() -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let mut dirs = path_dirs();
     dirs.extend(std::env::var_os("PNPM_HOME").map(PathBuf::from));
     dirs.extend(pnpm_dirs(&dirs::home_dir().unwrap_or_default()));
     find_program(&dirs, PNPM_NAMES)

@@ -1066,6 +1066,27 @@ fn pnpm_is_found_on_a_mac_without_the_shell_path() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// The same for docker, which every Docker app for the Mac puts somewhere else.
+#[cfg(target_os = "macos")]
+#[test]
+fn docker_is_found_on_a_mac_without_the_shell_path() {
+    use crate::clean::find_program;
+    let home = fixture("docker-mac");
+    let dirs = crate::docker::mac_dirs(&home);
+    assert!(dirs.contains(&PathBuf::from("/usr/local/bin")), "Docker Desktop");
+    assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")), "Homebrew on Apple silicon");
+    // Only the folders in the home folder, so a docker installed on this Mac is not found.
+    let in_home: Vec<PathBuf> = dirs.into_iter().filter(|d| d.starts_with(&home)).collect();
+    assert_eq!(find_program(&in_home, &["docker"]), None);
+    for app in [".docker", ".orbstack", ".rd", ".kiri"] {
+        let docker = home.join(app).join("bin/docker");
+        file(&docker, 1);
+        assert_eq!(find_program(&in_home, &["docker"]), Some(docker.clone()), "{app}");
+        fs::remove_file(&docker).unwrap();
+    }
+    let _ = fs::remove_dir_all(&home);
+}
+
 #[test]
 fn schedules_are_written_for_each_system_scheduler() {
     use crate::schedule::{Every, launchd_plist, systemd_units, windows_task_xml};
